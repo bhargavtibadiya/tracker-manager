@@ -7,6 +7,53 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.0.17] — 2026-12-07
+
+**Author:** Bhargav Tibadiya
+
+### Added
+
+- **Hide / show the menu-bar icon (macOS)**
+  - Tray right-click menu has a new **Hide Menu Bar Icon** item.
+  - New dock right-click menu: **Show Menu Bar Icon** (checkbox), **Open Application**, **Quit** —
+    the dock menu is always available, so a hidden tray icon can always be restored.
+  - Choice is persisted in `ui-settings.json` (app `userData`) and survives restarts.
+  - Clicking the dock icon now re-shows the main window after it was closed to tray.
+  - — `electron/core/tray.ts`, `electron/main.ts`
+- **macOS menu-bar template icons ("Petals")**
+  - New monochrome template images (18 pt @1x / @2x, black + alpha, no background):
+    a ring of 8 dots — **hollow when stopped, solid when running**.
+  - macOS tints them automatically for light/dark menu bars; the existing
+    running/stopped swap is reused. Windows/Linux keep the coloured tray icons.
+  - — `resources/tray-stoppedTemplate*.png`, `resources/tray-runningTemplate*.png`,
+    `scripts/generate-app-icon.mjs`, `electron/core/tray.ts`
+
+### Changed
+
+- **macOS dock icon size** — app icon is now 1024×1024 with Apple-grid padding
+  (824 px body, 185 px corner radius) so it matches neighbouring dock icons.
+  Windows `icon.ico` is unchanged. — `resources/icon.png`, `scripts/generate-app-icon.mjs`
+- Python child process is spawned with `PYTHONUNBUFFERED=1` so script output
+  reaches the activity log immediately. — `electron/core/automation.ts`
+- `package.json` `extraResources` now includes the tray template images.
+
+### Fixed
+
+- **Bouncing Python icon / delayed start on macOS** — the Python scripts were
+  registered as a GUI app in the Dock (embedded `Python.app` + AppKit/Quartz via
+  pyautogui/pynput) and bounced until timeout. The previous suppression code
+  looked up `NSApplication` before AppKit was loaded, so it did nothing.
+  New `scripts/lib/macos_background.py` loads AppKit and sets the
+  *Prohibited* activation policy, applied from `scripts/lib/__init__.py`
+  before any pyautogui/pynput import. No-op on Windows/Linux.
+  — `scripts/lib/macos_background.py`, `scripts/lib/__init__.py`, `scripts/lib/actions.py`
+
+### Build
+
+- Version bumped to `1.0.17` in `package.json` and `src/constants/app.constants.ts`.
+
+---
+
 ## [1.0.16] — 2026-07-20
 
 **Author:** Bhargav Tibadiya

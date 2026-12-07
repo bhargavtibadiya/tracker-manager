@@ -12,6 +12,7 @@ Built with **Electron**, **React**, **TypeScript**, and **Python** (`pyautogui`)
 - **Advanced mode** — all Basic actions plus timer-driven application switching (`Alt+Tab` on Windows, `Cmd+Tab` on macOS); primary app ~6–7.5 min, secondary ~2.5–4 min per cycle
 - **Stop timer** — run for a set duration or indefinitely until manually stopped
 - **Double-Escape stop** — press Escape twice within 1.5 s to stop automation (Windows/macOS)
+- **Menu-bar icon (macOS)** — template icon with hollow/solid states; hide or show it from the tray or dock right-click menu
 - **Post-stop options**
   - Close Upwork Desktop App (graceful close → force kill)
   - System shutdown with a 30-second cancellable countdown
