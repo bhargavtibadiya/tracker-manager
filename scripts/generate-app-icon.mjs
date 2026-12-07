@@ -3,7 +3,8 @@
 // Run: npm run generate:icons
 //
 // Outputs:
-//   resources/icon.png          — 512×512 app/dock icon
+//   resources/icon.png          — 1024×1024 macOS dock icon (824px body, Apple grid)
+//   resources/tray-*Template*.png — macOS menu-bar template icons (18pt @1x/@2x)
 //   resources/icon.ico          — multi-size ICO for Windows
 //   resources/tray-running.png  — 32×32 tray icon, green bg (automation running)
 //   resources/tray-running@2x.png — 64×64 retina variant
@@ -22,7 +23,45 @@ const ROOT = path.resolve(__dirname, '..')
 const SVG_PATH = path.join(ROOT, 'public', 'app-icon.svg')
 const OUT_DIR = path.join(ROOT, 'resources')
 const ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-const MAC_ICON_SIZE = 512
+const MAC_ICON_SIZE = 1024
+
+// ─── macOS dock icon ──────────────────────────────────────────────────────────
+// Apple's icon grid: on a 1024 canvas the rounded-square body is 824×824,
+// centred (100px transparent margin), corner radius ~185. Without this margin
+// the dock draws the icon visibly larger than neighbouring icons.
+const MAC_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#7b2d3b"/>
+  <g transform="translate(206,206) scale(25)" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M22 12a1 1 0 0 1-10 0 1 1 0 0 0-10 0"/>
+    <path d="M7 20.7a1 1 0 1 1 5-8.7 1 1 0 1 0 5-8.6"/>
+    <path d="M7 3.3a1 1 0 1 1 5 8.6 1 1 0 1 0 5 8.6"/>
+    <circle cx="12" cy="12" r="10"/>
+  </g>
+</svg>`
+
+// ─── macOS menu-bar template icons ────────────────────────────────────────────
+// Black + alpha only, no background; macOS tints them for light/dark menu bars.
+// Stopped = outlined mark. Running = filled disc with the swirl knocked out.
+const SWIRL = `<path d="M22 12a1 1 0 0 1-10 0 1 1 0 0 0-10 0"/>
+    <path d="M7 20.7a1 1 0 1 1 5-8.7 1 1 0 1 0 5-8.6"/>
+    <path d="M7 3.3a1 1 0 1 1 5 8.6 1 1 0 1 0 5 8.6"/>`
+const TRAY_TEMPLATE_STOPPED = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <g stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    ${SWIRL}
+    <circle cx="12" cy="12" r="10"/>
+  </g>
+</svg>`
+const TRAY_TEMPLATE_RUNNING = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+    <rect width="24" height="24" fill="#fff"/>
+    <g stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    ${SWIRL}
+    </g>
+  </mask>
+  <circle cx="12" cy="12" r="11" fill="#000" mask="url(#m)"/>
+</svg>`
+// 18pt glyph sits inside the 22pt menu-bar height, like native icons.
+const TRAY_TEMPLATE_SIZE = 18
 
 // ─── Tray icon colours ────────────────────────────────────────────────────────
 // #2d6a4f = --color-success (running)
@@ -60,11 +99,11 @@ const main = async () => {
 
   // ── App icon (unchanged) ─────────────────────────────────────────────────
   const pngBuffers = ICO_SIZES.map((size) => renderPng(svg, size))
-  const png512 = renderPng(svg, MAC_ICON_SIZE)
+  const pngMac = renderPng(Buffer.from(MAC_ICON_SVG), MAC_ICON_SIZE)
 
-  fs.writeFileSync(path.join(OUT_DIR, 'icon.png'), png512)
+  fs.writeFileSync(path.join(OUT_DIR, 'icon.png'), pngMac)
   fs.writeFileSync(path.join(OUT_DIR, 'icon.ico'), await pngToIco(pngBuffers))
-  console.log('✓ icon.png  (512px)')
+  console.log('✓ icon.png  (1024px, macOS grid padding)')
   console.log('✓ icon.ico  (multi-size)')
 
   // ── Tray icons — running (green) + stopped (red) ─────────────────────────
@@ -82,6 +121,14 @@ const main = async () => {
 
     console.log(`✓ tray-${label}.png  (32px)`)
     console.log(`✓ tray-${label}@2x.png  (64px, retina)`)
+  }
+
+  // ── macOS menu-bar template icons (18pt @1x / @2x) ────────────────────────
+  for (const [label, templateSvg] of [['running', TRAY_TEMPLATE_RUNNING], ['stopped', TRAY_TEMPLATE_STOPPED]]) {
+    const buf = Buffer.from(templateSvg)
+    fs.writeFileSync(path.join(OUT_DIR, `tray-${label}Template.png`), renderPng(buf, TRAY_TEMPLATE_SIZE))
+    fs.writeFileSync(path.join(OUT_DIR, `tray-${label}Template@2x.png`), renderPng(buf, TRAY_TEMPLATE_SIZE * 2))
+    console.log(`✓ tray-${label}Template.png / @2x  (macOS template)`)
   }
 }
 
