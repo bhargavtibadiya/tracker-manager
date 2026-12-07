@@ -263,6 +263,9 @@ app.whenReady().then(() => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow()
     }
+    // Window is hidden (not destroyed) on close: bring it back from the dock.
+    // This keeps the app reachable while the menu-bar icon is hidden.
+    mainWindow?.show()
   })
 })
 

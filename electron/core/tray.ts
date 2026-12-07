@@ -28,6 +28,8 @@ let _screenLock = false
 let _shutdown = false
 let _remainingSeconds: number | null = null
 let _hasNoTimer = true
+let _trayHidden = false
+let _settingsLoaded = false
 
 // ============================================================================
 // CONSTANTS — Tray icon PNG filenames
@@ -137,6 +139,47 @@ function buildTrayIcon(isRunning: boolean): NativeImage {
 }
 
 // ============================================================================
+// UTILITY FUNCTIONS — Persisted UI settings (menu-bar icon visibility)
+// ============================================================================
+
+const SETTINGS_FILE = 'ui-settings.json'
+
+function settingsPath(): string {
+  return path.join(app.getPath('userData'), SETTINGS_FILE)
+}
+
+/** Menu-bar icon hiding is a macOS-only feature; other platforms always show it. */
+function canHideTray(): boolean {
+  return process.platform === 'darwin'
+}
+
+function loadTrayHiddenSetting(): void {
+  if (_settingsLoaded) return
+  _settingsLoaded = true
+  if (!canHideTray()) return
+  try {
+    const raw = JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) as { trayHidden?: unknown }
+    _trayHidden = raw.trayHidden === true
+  } catch {
+    _trayHidden = false
+  }
+}
+
+function saveTrayHiddenSetting(): void {
+  try {
+    let existing: Record<string, unknown> = {}
+    try {
+      existing = JSON.parse(fs.readFileSync(settingsPath(), 'utf8')) as Record<string, unknown>
+    } catch {
+      // no file yet
+    }
+    fs.writeFileSync(settingsPath(), JSON.stringify({ ...existing, trayHidden: _trayHidden }, null, 2))
+  } catch {
+    // best effort: the in-memory state still applies for this session
+  }
+}
+
+// ============================================================================
 // UTILITY FUNCTIONS — Tooltip
 // ============================================================================
 
@@ -243,8 +286,57 @@ function buildContextMenu(getWindow: GetWindow): Menu {
       },
     },
     { type: 'separator' },
+    ...(canHideTray()
+      ? ([
+          {
+            label: 'Hide Menu Bar Icon',
+            click: () => setTrayHidden(true),
+          },
+        ] satisfies Electron.MenuItemConstructorOptions[])
+      : []),
     { label: 'Exit', click: () => app.quit() },
   ])
+}
+
+/**
+ * macOS dock right-click menu. This is the always-available path back to the
+ * menu-bar icon (and to quitting) while the tray icon is hidden.
+ */
+function buildDockMenu(): Menu {
+  return Menu.buildFromTemplate([
+    {
+      label: 'Show Menu Bar Icon',
+      type: 'checkbox',
+      checked: !_trayHidden,
+      click: () => setTrayHidden(!_trayHidden),
+    },
+    {
+      label: 'Open Application',
+      click: () => {
+        const win = _getWindow?.()
+        if (win) { win.show(); win.focus() }
+      },
+    },
+    { type: 'separator' },
+    { label: 'Quit', click: () => app.quit() },
+  ])
+}
+
+function refreshDockMenu(): void {
+  if (process.platform !== 'darwin' || !app.dock) return
+  app.dock.setMenu(buildDockMenu())
+}
+
+function createTrayIcon(getWindow: GetWindow): void {
+  if (tray) return
+  tray = new Tray(buildTrayIcon(_isRunning))
+  tray.setToolTip(buildTrayToolTip())
+  tray.setContextMenu(buildContextMenu(getWindow))
+
+  tray.on('double-click', () => {
+    const win = getWindow()
+    if (win) { win.show(); win.focus() }
+  })
 }
 
 // ============================================================================
@@ -257,14 +349,32 @@ function buildContextMenu(getWindow: GetWindow): Menu {
  */
 export function createTray(getWindow: GetWindow): void {
   _getWindow = getWindow
-  tray = new Tray(buildTrayIcon(false))
-  tray.setToolTip(buildTrayToolTip())
-  tray.setContextMenu(buildContextMenu(getWindow))
+  loadTrayHiddenSetting()
+  refreshDockMenu()
+  if (canHideTray() && _trayHidden) return
+  createTrayIcon(getWindow)
+}
 
-  tray.on('double-click', () => {
-    const win = getWindow()
-    if (win) { win.show(); win.focus() }
-  })
+/** Whether the menu-bar icon is currently hidden by the user (macOS only). */
+export function isTrayHidden(): boolean {
+  return canHideTray() && _trayHidden
+}
+
+/**
+ * Show or hide the menu-bar icon and persist the choice. macOS only.
+ * The dock menu always stays available so the icon can be brought back.
+ */
+export function setTrayHidden(hidden: boolean): void {
+  if (!canHideTray() || !_getWindow) return
+  _trayHidden = hidden
+  saveTrayHiddenSetting()
+  if (hidden) {
+    tray?.destroy()
+    tray = null
+  } else {
+    createTrayIcon(_getWindow)
+  }
+  refreshDockMenu()
 }
 
 /**
@@ -272,12 +382,13 @@ export function createTray(getWindow: GetWindow): void {
  * Called from ipc.ts on every automation:status change.
  */
 export function updateTrayStatus(isRunning: boolean): void {
-  if (!tray || !_getWindow) return
+  if (!_getWindow) return
   _isRunning = isRunning
   if (!isRunning) {
     _remainingSeconds = null
     _hasNoTimer = true
   }
+  if (!tray) return
   tray.setImage(buildTrayIcon(isRunning))
   refreshTrayToolTip()
   tray.setContextMenu(buildContextMenu(_getWindow))
@@ -288,10 +399,9 @@ export function updateTrayStatus(isRunning: boolean): void {
  * Called from ipc.ts when the renderer sends tray:timer-updated.
  */
 export function updateTrayTimer(remainingSeconds: number | null, hasNoTimer: boolean): void {
-  if (!tray) return
   _remainingSeconds = remainingSeconds
   _hasNoTimer = hasNoTimer
-  if (_isRunning) refreshTrayToolTip()
+  if (tray && _isRunning) refreshTrayToolTip()
 }
 
 /**
@@ -299,8 +409,9 @@ export function updateTrayTimer(remainingSeconds: number | null, hasNoTimer: boo
  * Called from ipc.ts when the renderer sends app:mode-changed.
  */
 export function updateTrayMode(mode: string): void {
-  if (!tray || !_getWindow) return
+  if (!_getWindow) return
   _mode = mode
+  if (!tray) return
   tray.setContextMenu(buildContextMenu(_getWindow))
 }
 
@@ -309,9 +420,10 @@ export function updateTrayMode(mode: string): void {
  * Called from ipc.ts when the renderer sends tray:post-stop-options-changed.
  */
 export function updateTrayPostStopOptions(screenLock: boolean, shutdown: boolean): void {
-  if (!tray || !_getWindow) return
+  if (!_getWindow) return
   _screenLock = screenLock
   _shutdown = shutdown
+  if (!tray) return
   tray.setContextMenu(buildContextMenu(_getWindow))
 }
 
