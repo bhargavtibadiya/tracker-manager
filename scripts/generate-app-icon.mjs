@@ -40,26 +40,23 @@ const MAC_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" heigh
 </svg>`
 
 // ─── macOS menu-bar template icons ────────────────────────────────────────────
-// Black + alpha only, no background; macOS tints them for light/dark menu bars.
-// Stopped = outlined mark. Running = filled disc with the swirl knocked out.
-const SWIRL = `<path d="M22 12a1 1 0 0 1-10 0 1 1 0 0 0-10 0"/>
-    <path d="M7 20.7a1 1 0 1 1 5-8.7 1 1 0 1 0 5-8.6"/>
-    <path d="M7 3.3a1 1 0 1 1 5 8.6 1 1 0 1 0 5 8.6"/>`
-const TRAY_TEMPLATE_STOPPED = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <g stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    ${SWIRL}
-    <circle cx="12" cy="12" r="10"/>
-  </g>
-</svg>`
-const TRAY_TEMPLATE_RUNNING = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
-    <rect width="24" height="24" fill="#fff"/>
-    <g stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    ${SWIRL}
-    </g>
-  </mask>
-  <circle cx="12" cy="12" r="11" fill="#000" mask="url(#m)"/>
-</svg>`
+// "Petals": a ring of 8 dots. Black + alpha only, no background; macOS tints
+// them for light/dark menu bars. Stopped = hollow dots, running = solid dots.
+const PETAL_COUNT = 8
+const PETAL_RING_RADIUS = 8.6
+const petals = (solid) =>
+  Array.from({ length: PETAL_COUNT }, (_, i) => {
+    const angle = (i * 360) / PETAL_COUNT
+    const x = (12 + PETAL_RING_RADIUS * Math.cos((angle * Math.PI) / 180)).toFixed(2)
+    const y = (12 + PETAL_RING_RADIUS * Math.sin((angle * Math.PI) / 180)).toFixed(2)
+    return solid
+      ? `<circle cx="${x}" cy="${y}" r="2.8" fill="#000"/>`
+      : `<circle cx="${x}" cy="${y}" r="2.2" fill="none" stroke="#000" stroke-width="1.5"/>`
+  }).join('')
+const trayTemplateSvg = (solid) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${petals(solid)}</svg>`
+const TRAY_TEMPLATE_STOPPED = trayTemplateSvg(false)
+const TRAY_TEMPLATE_RUNNING = trayTemplateSvg(true)
 // 18pt glyph sits inside the 22pt menu-bar height, like native icons.
 const TRAY_TEMPLATE_SIZE = 18
 
