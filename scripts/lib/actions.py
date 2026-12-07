@@ -19,39 +19,8 @@ import sys
 import time
 from typing import Callable, List, Tuple
 
-# ── macOS: suppress Dock icon BEFORE pyautogui import ────────────────────────
-# pyautogui on macOS triggers creation of an NSApplication instance via
-# the Quartz/pyobjc bridge.  Once NSApplication is live it shows the Python
-# rocket icon in the Dock by default.  Setting the activation policy to
-# NSApplicationActivationPolicyProhibited (2) before the import hides it.
-
-if sys.platform == 'darwin':
-    try:
-        import ctypes
-        import ctypes.util
-
-        _libobjc = ctypes.cdll.LoadLibrary('/usr/lib/libobjc.dylib')
-        _libobjc.objc_getClass.restype       = ctypes.c_void_p
-        _libobjc.sel_registerName.restype    = ctypes.c_void_p
-        _libobjc.objc_msgSend.restype        = ctypes.c_void_p
-        _libobjc.objc_msgSend.argtypes       = [ctypes.c_void_p, ctypes.c_void_p]
-
-        # Build a variant of objc_msgSend that accepts a long (NSInteger) arg
-        _msgSend_long = ctypes.CFUNCTYPE(
-            ctypes.c_void_p,    # return
-            ctypes.c_void_p,    # self
-            ctypes.c_void_p,    # SEL
-            ctypes.c_long,      # NSApplicationActivationPolicy
-        )(_libobjc.objc_msgSend)
-
-        _NSApp_class       = _libobjc.objc_getClass(b'NSApplication')
-        _sharedApplication = _libobjc.sel_registerName(b'sharedApplication')
-        _setPolicy         = _libobjc.sel_registerName(b'setActivationPolicy:')
-
-        _nsapp = _libobjc.objc_msgSend(_NSApp_class, _sharedApplication)
-        _msgSend_long(_nsapp, _setPolicy, 2)   # 2 = NSApplicationActivationPolicyProhibited
-    except Exception:
-        pass   # Non-fatal — Dock icon may appear but automation still works
+# macOS Dock-icon suppression lives in lib/macos_background.py and runs from
+# lib/__init__.py, i.e. before this module (and pyautogui) is imported.
 
 import pyautogui
 

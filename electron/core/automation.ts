@@ -146,6 +146,10 @@ export function startAutomation(
       {
         cwd: scriptsDir,
         windowsHide: true,
+        env: {
+          ...process.env,
+          PYTHONUNBUFFERED: '1',
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     )
