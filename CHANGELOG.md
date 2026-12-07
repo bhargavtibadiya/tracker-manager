@@ -21,6 +21,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Build
 
+- **Versioned build folders** — builds now go to `release/<version>/b<N>/`
+  (e.g. `release/1.0.18/b1`, `b2`, `b3`; numbering restarts per version) so repeat
+  builds never overwrite each other. New `scripts/build-release.mjs` picks the next
+  free `b<N>`; `pack`, `dist`, `dist:win` and `dist:mac` use it.
+  — `scripts/build-release.mjs`, `package.json`, `README.md`
 - Version bumped to `1.0.18` in `package.json` and `src/constants/app.constants.ts`.
 
 ---

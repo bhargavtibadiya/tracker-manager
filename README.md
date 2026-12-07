@@ -75,12 +75,27 @@ npm run dist:mac
 npm run dist
 ```
 
-Output is written to `release/`:
+Every build is written to its own folder, `release/<version>/b<N>/`, so repeat
+builds of the same version never overwrite each other:
+
+```
+release/
+├── 1.0.18/
+│   ├── b1/    # first build of 1.0.18
+│   ├── b2/    # second build
+│   └── b3/
+└── 1.0.19/
+    └── b1/    # numbering restarts for a new version
+```
 
 | Platform | Artifact |
 |----------|----------|
-| Windows | `release/AutoX-Setup-<version>.exe` |
-| macOS | `release/AutoX-<version>.dmg` |
+| Windows | `release/<version>/b<N>/AutoX-Setup-<version>.exe` |
+| macOS | `release/<version>/b<N>/AutoX-<version>.dmg` |
+
+The folder is picked by `scripts/build-release.mjs` (next free `b<N>` for the
+version in `package.json`). `node scripts/build-release.mjs --print` shows the
+folder the next build will use.
 
 ### Releasing a new version
 
@@ -126,7 +141,7 @@ AutoX-Auto/
 ├── public/                # Static assets
 ├── docs/                  # Requirements, dev guides, test plans
 ├── CHANGELOG.md           # Version history
-└── release/               # Build output (gitignored)
+└── release/               # Build output: release/<version>/b<N>/ (gitignored)
 ```
 
 ---
