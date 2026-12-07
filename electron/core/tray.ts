@@ -39,6 +39,12 @@ let _hasNoTimer = true
 const TRAY_FILE_RUNNING = 'tray-running.png'
 const TRAY_FILE_STOPPED = 'tray-stopped.png'
 
+// macOS menu bar: monochrome template images (black + alpha, 18pt @1x/@2x).
+// The "Template" suffix + setTemplateImage(true) lets macOS tint them for
+// light/dark menu bars. Stopped = outlined mark, running = filled mark.
+const TRAY_TEMPLATE_RUNNING = 'tray-runningTemplate.png'
+const TRAY_TEMPLATE_STOPPED = 'tray-stoppedTemplate.png'
+
 // ============================================================================
 // UTILITY FUNCTIONS — Icon loader
 // ============================================================================
@@ -80,6 +86,21 @@ function resolveTrayIconPath(filename: string): string | null {
  * have not been generated yet (e.g. a fresh clone before the first build).
  */
 function buildTrayIcon(isRunning: boolean): NativeImage {
+  if (process.platform === 'darwin') {
+    const templatePath = resolveTrayIconPath(isRunning ? TRAY_TEMPLATE_RUNNING : TRAY_TEMPLATE_STOPPED)
+    if (templatePath) {
+      try {
+        const img = nativeImage.createFromPath(templatePath)
+        if (!img.isEmpty()) {
+          img.setTemplateImage(true)
+          return img
+        }
+      } catch {
+        // fall through to the colour icon
+      }
+    }
+  }
+
   const filename = isRunning ? TRAY_FILE_RUNNING : TRAY_FILE_STOPPED
   const pngPath = resolveTrayIconPath(filename)
 
