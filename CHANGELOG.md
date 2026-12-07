@@ -7,6 +7,24 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.0.18] — 2026-12-07
+
+**Author:** Bhargav Tibadiya
+
+### Changed
+
+- **macOS dock icon background** — maroon (`#7b2d3b`) replaced with near-black
+  (`#111111`) to match neighbouring dock icons. Same white swirl glyph, same
+  Apple-grid padding (824 px body on a 1024 px canvas) and corner radius.
+  Windows `icon.ico` and the Windows/Linux tray icons are unchanged.
+  — `resources/icon.png`, `scripts/generate-app-icon.mjs`
+
+### Build
+
+- Version bumped to `1.0.18` in `package.json` and `src/constants/app.constants.ts`.
+
+---
+
 ## [1.0.17] — 2026-12-07
 
 **Author:** Bhargav Tibadiya

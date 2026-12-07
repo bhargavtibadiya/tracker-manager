@@ -30,7 +30,7 @@ const MAC_ICON_SIZE = 1024
 // centred (100px transparent margin), corner radius ~185. Without this margin
 // the dock draws the icon visibly larger than neighbouring icons.
 const MAC_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="#7b2d3b"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#111111"/>
   <g transform="translate(206,206) scale(25)" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none">
     <path d="M22 12a1 1 0 0 1-10 0 1 1 0 0 0-10 0"/>
     <path d="M7 20.7a1 1 0 1 1 5-8.7 1 1 0 1 0 5-8.6"/>
