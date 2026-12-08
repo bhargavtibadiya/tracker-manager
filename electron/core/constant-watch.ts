@@ -19,6 +19,7 @@ import type {
   ConstantWatchStatusPayload,
   WatchIntensity,
   WatchPhase,
+  WatchRhythm,
 } from './types.js'
 
 // ============================================================================
@@ -28,19 +29,44 @@ import type {
 /** How often the OS idle timer is sampled while the watch is enabled. */
 const POLL_INTERVAL_MS = 2000
 
-/** Length of one activity burst. The Python script exits on its own after this. */
-const BURST_DURATION_SECONDS = 15
+/** Burst length is randomized per burst inside this range (seconds). */
+const BURST_MIN_SECONDS = 8
+const BURST_MAX_SECONDS = 22
+
+/**
+ * Margin after a burst during which an idle-timer reset is attributed to our
+ * own simulated input rather than real user activity.
+ */
+const OWN_INPUT_MARGIN_MS = 30000
+
+/** Chance that a window is fully skipped when Human pauses is on. */
+const HUMAN_PAUSE_PROBABILITY = 0.1
+
+/** A skipped window's silence is capped: the next window's first burst must
+ *  start within this fraction of the threshold. */
+const HUMAN_PAUSE_SILENCE_CAP = 0.33
 
 const SCRIPT_FILE = 'constant_watch.py'
 
 const SETTINGS_FILE = 'ui-settings.json'
 
 const VALID_INTENSITIES: readonly WatchIntensity[] = ['light', 'medium', 'high']
+const VALID_RHYTHMS: readonly WatchRhythm[] = ['steady', 'active', 'aggressive']
+
+/** Static per-level burst-count ranges: [min, default, max]. */
+const RHYTHM_RANGES: Record<WatchRhythm, { min: number; def: number; max: number }> = {
+  steady: { min: 1, def: 1, max: 3 },
+  active: { min: 2, def: 2, max: 4 },
+  aggressive: { min: 3, def: 3, max: 5 },
+}
 
 const DEFAULT_CONFIG: ConstantWatchConfig = {
   enabled: false,
   idleThresholdMinutes: 5,
   intensity: 'medium',
+  rhythm: 'steady',
+  burstsPerWindow: 1,
+  humanPauses: false,
 }
 
 // ============================================================================
@@ -52,6 +78,18 @@ let _phase: WatchPhase = 'watching'
 let _idleSeconds = 0
 let _lastBurstAt: string | null = null
 let _error: string | null = null
+let _notice: string | null = null
+
+/** Wall-clock ms when real idleness last began (window anchor). */
+let _idleAnchor: number | null = null
+/** Wall-clock ms of the start of the window the current schedule belongs to. */
+let _scheduleWindowStart = 0
+/** Sorted wall-clock fire times for the current window's remaining bursts. */
+let _schedule: number[] = []
+/** True when the current window is intentionally quiet (Human pauses). */
+let _windowSkipped = false
+/** Wall-clock ms when the last burst was fired (0 = none yet). */
+let _lastBurstFiredAt = 0
 
 let _pollTimer: ReturnType<typeof setInterval> | null = null
 let _burstChild: ChildProcess | null = null
@@ -90,6 +128,15 @@ function loadPersistedConfig(): void {
       typeof raw.intensity === 'string' && VALID_INTENSITIES.includes(raw.intensity as WatchIntensity)
         ? (raw.intensity as WatchIntensity)
         : DEFAULT_CONFIG.intensity,
+    rhythm:
+      typeof raw.rhythm === 'string' && VALID_RHYTHMS.includes(raw.rhythm as WatchRhythm)
+        ? (raw.rhythm as WatchRhythm)
+        : DEFAULT_CONFIG.rhythm,
+    burstsPerWindow:
+      typeof raw.burstsPerWindow === 'number' && raw.burstsPerWindow >= 1
+        ? Math.round(raw.burstsPerWindow)
+        : DEFAULT_CONFIG.burstsPerWindow,
+    humanPauses: raw.humanPauses === true,
   }
 }
 
@@ -106,15 +153,79 @@ function persistConfig(): void {
 }
 
 // ============================================================================
+// UTILITY FUNCTIONS — Rhythm gating + fit check
+// ============================================================================
+
+/** Rhythm levels available at a given idle threshold (minutes). */
+function allowedRhythms(thresholdMinutes: number): WatchRhythm[] {
+  const allowed: WatchRhythm[] = ['steady']
+  if (thresholdMinutes >= 4) allowed.push('active')
+  if (thresholdMinutes >= 7) allowed.push('aggressive')
+  return allowed
+}
+
+/** Highest burst count that fits the window: one 60s slice per burst. */
+function fitCap(thresholdMinutes: number): number {
+  return Math.max(1, thresholdMinutes)
+}
+
+function rhythmLabel(rhythm: WatchRhythm): string {
+  return rhythm.charAt(0).toUpperCase() + rhythm.slice(1)
+}
+
+/**
+ * Clamp a candidate config into a valid one for the threshold.
+ * Returns the sanitized fields plus a user-facing note when something was
+ * stepped down.
+ */
+function sanitizeConfig(config: ConstantWatchConfig): { config: ConstantWatchConfig; notice: string | null } {
+  const threshold = Math.round(config.idleThresholdMinutes)
+  const allowed = allowedRhythms(threshold)
+
+  let rhythm = config.rhythm
+  let notice: string | null = null
+  if (!allowed.includes(rhythm)) {
+    rhythm = allowed[allowed.length - 1]
+    notice = `Rhythm lowered to ${rhythmLabel(rhythm)}, not available below a ${
+      rhythm === 'active' ? 7 : 4
+    }-min threshold.`
+  }
+
+  const range = RHYTHM_RANGES[rhythm]
+  const cap = Math.min(range.max, fitCap(threshold))
+  const burstsPerWindow = Math.min(Math.max(Math.round(config.burstsPerWindow), range.min), cap)
+
+  return {
+    config: { ...config, idleThresholdMinutes: threshold, rhythm, burstsPerWindow },
+    notice,
+  }
+}
+
+// ============================================================================
 // UTILITY FUNCTIONS — Status push
 // ============================================================================
 
 function buildStatusPayload(): ConstantWatchStatusPayload {
+  const now = Date.now()
+  const nextBurstInSeconds =
+    _config.enabled && _phase === 'watching' && _schedule.length > 0
+      ? Math.max(0, Math.round((_schedule[0] - now) / 1000))
+      : null
+  const windowT = _config.idleThresholdMinutes * 60 * 1000
+  const quietStretch =
+    _config.enabled &&
+    _windowSkipped &&
+    _schedule.length === 0 &&
+    now >= _scheduleWindowStart &&
+    now < _scheduleWindowStart + windowT
   return {
     ..._config,
     phase: _phase,
     idleSeconds: _idleSeconds,
     lastBurstAt: _lastBurstAt,
+    nextBurstInSeconds,
+    quietStretch,
+    notice: _notice,
     error: _error,
   }
 }
@@ -126,6 +237,58 @@ function pushStatus(): void {
 function formatBurstTime(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+// ============================================================================
+// UTILITY FUNCTIONS — Burst scheduling
+// ============================================================================
+
+/**
+ * Plan all bursts for one window. The window is split into N equal slices and
+ * each burst fires at a random moment inside its own slice, clamped so the
+ * longest possible burst still ends before the window closes — the pattern is
+ * never evenly spaced and never crosses the idle threshold.
+ *
+ * When Human pauses rolls a skip (~1 in 10), the window gets no bursts at
+ * all; the NEXT window is then planned with its first burst forced into the
+ * first third of the window, so total silence stays under ~1.33x the
+ * threshold.
+ */
+function planWindow(windowStart: number, afterSkip: boolean): void {
+  _scheduleWindowStart = windowStart
+  _schedule = []
+
+  if (_config.humanPauses && !afterSkip && Math.random() < HUMAN_PAUSE_PROBABILITY) {
+    _windowSkipped = true
+    devLog('INFO', 'constant-watch: window skipped (human pause)')
+    return
+  }
+  _windowSkipped = false
+
+  const T = _config.idleThresholdMinutes * 60 * 1000
+  const N = _config.burstsPerWindow
+  const burstMaxMs = BURST_MAX_SECONDS * 1000
+
+  for (let i = 0; i < N; i++) {
+    const sliceStart = windowStart + (i * T) / N
+    const sliceEnd = windowStart + ((i + 1) * T) / N
+    const lo = sliceStart + 1000
+    let hi = Math.min(sliceEnd, windowStart + T) - burstMaxMs - 2000
+    if (afterSkip && i === 0) {
+      // Cap total silence after a skipped window at ~1.33x the threshold.
+      hi = Math.min(hi, windowStart + HUMAN_PAUSE_SILENCE_CAP * T - burstMaxMs - 2000)
+    }
+    const t = hi <= lo ? lo : lo + Math.random() * (hi - lo)
+    _schedule.push(t)
+  }
+}
+
+function resetSchedule(): void {
+  _idleAnchor = null
+  _scheduleWindowStart = 0
+  _schedule = []
+  _windowSkipped = false
+  _lastBurstFiredAt = 0
 }
 
 // ============================================================================
@@ -149,10 +312,8 @@ function killBurstChild(): void {
 }
 
 /**
- * Fire one burst of simulated activity via the Python burst script.
- * Simulated input resets the OS idle timer, so the next burst only fires
- * after the user has been idle for the threshold again — bursts never run
- * continuously, and real input stops the cycle instantly.
+ * Fire one burst of simulated activity. Length is randomized per burst
+ * (8-22s); the Python script exits on its own when done.
  */
 function fireBurst(): void {
   const pythonBin = detectPythonBinary()
@@ -163,6 +324,7 @@ function fireBurst(): void {
     _config.enabled = false
     persistConfig()
     updateTrayWatch(false)
+    resetSchedule()
     stopPolling()
     pushStatus()
     return
@@ -170,12 +332,14 @@ function fireBurst(): void {
 
   const scriptsDir = getScriptsDir()
   const scriptPath = path.join(scriptsDir, SCRIPT_FILE)
+  const burstSeconds =
+    BURST_MIN_SECONDS + Math.round(Math.random() * (BURST_MAX_SECONDS - BURST_MIN_SECONDS))
   _error = null
 
   try {
     _burstChild = spawn(
       pythonBin,
-      [scriptPath, '--intensity', _config.intensity, '--duration', String(BURST_DURATION_SECONDS)],
+      [scriptPath, '--intensity', _config.intensity, '--duration', String(burstSeconds)],
       {
         cwd: scriptsDir,
         windowsHide: true,
@@ -194,9 +358,10 @@ function fireBurst(): void {
   }
 
   _phase = 'burst'
+  _lastBurstFiredAt = Date.now()
   const idleMinutes = Math.max(1, Math.round(_idleSeconds / 60))
   const intensityLabel = _config.intensity.charAt(0).toUpperCase() + _config.intensity.slice(1)
-  const entry = `CONSTANT WATCH — Burst fired (intensity: ${intensityLabel}) after ~${idleMinutes} min idle`
+  const entry = `CONSTANT WATCH — Burst fired (intensity: ${intensityLabel}, ${burstSeconds}s) after ~${idleMinutes} min idle`
   writeLog(entry)
   _getWindow?.()?.webContents.send(IPC_CHANNELS.LOG_NEW_ENTRY, { entry })
   devLog('INFO', `constant-watch: ${entry}`)
@@ -251,9 +416,27 @@ function stopPolling(): void {
 function startPolling(): void {
   stopPolling()
   _pollTimer = setInterval(() => {
+    const now = Date.now()
     _idleSeconds = powerMonitor.getSystemIdleTime()
-    const thresholdSeconds = _config.idleThresholdMinutes * 60
-    if (_phase === 'watching' && _idleSeconds >= thresholdSeconds) {
+    const lastInputAt = now - _idleSeconds * 1000
+
+    // Real activity detection: an idle-timer reset is ours only when it lines
+    // up with a burst we fired moments ago. Anything else re-anchors the
+    // window — this is what makes the watch stop instantly on real input.
+    const ownRecentInput = _lastBurstFiredAt > 0 && lastInputAt <= _lastBurstFiredAt + OWN_INPUT_MARGIN_MS
+    if (!ownRecentInput && (_idleAnchor === null || lastInputAt > _idleAnchor)) {
+      _idleAnchor = lastInputAt
+      planWindow(_idleAnchor, false)
+    }
+
+    // Roll over into the next window once this one has fully elapsed.
+    const T = _config.idleThresholdMinutes * 60 * 1000
+    if (_scheduleWindowStart > 0 && now >= _scheduleWindowStart + T) {
+      planWindow(_scheduleWindowStart + T, _windowSkipped)
+    }
+
+    if (_phase === 'watching' && _schedule.length > 0 && now >= _schedule[0]) {
+      _schedule.shift()
       fireBurst()
     } else {
       pushStatus()
@@ -273,9 +456,12 @@ function startPolling(): void {
 export function initConstantWatch(getWindow: () => BrowserWindow | null): void {
   _getWindow = getWindow
   loadPersistedConfig()
+  const { config, notice } = sanitizeConfig(_config)
+  _config = config
+  _notice = notice
   updateTrayWatch(_config.enabled)
   if (_config.enabled) {
-    devLog('INFO', `constant-watch: restored enabled state (threshold ${_config.idleThresholdMinutes} min, ${_config.intensity})`)
+    devLog('INFO', `constant-watch: restored enabled state (threshold ${_config.idleThresholdMinutes} min, ${_config.intensity}, ${_config.rhythm} x${_config.burstsPerWindow})`)
     startPolling()
   }
 }
@@ -286,8 +472,9 @@ export function getConstantWatchState(): ConstantWatchStatusPayload {
 }
 
 /**
- * Apply a new watch configuration from the renderer. Validates inputs,
- * persists them, and starts/stops the idle poller + any running burst.
+ * Apply a new watch configuration from the renderer. Validates and clamps
+ * inputs (rhythm gating, burst fit check), persists them, and starts/stops
+ * the idle poller + any running burst.
  */
 export function configureConstantWatch(config: ConstantWatchConfig): ConstantWatchConfigureResult {
   const enabled = config.enabled === true
@@ -300,6 +487,9 @@ export function configureConstantWatch(config: ConstantWatchConfig): ConstantWat
   if (!VALID_INTENSITIES.includes(intensity)) {
     return { success: false, error: 'Intensity must be light, medium or high.' }
   }
+  if (!VALID_RHYTHMS.includes(config.rhythm)) {
+    return { success: false, error: 'Rhythm must be steady, active or aggressive.' }
+  }
 
   if (enabled && !detectPythonBinary()) {
     _error = 'Python not found. Install the requirements from the header package icon.'
@@ -308,31 +498,36 @@ export function configureConstantWatch(config: ConstantWatchConfig): ConstantWat
   }
 
   const wasEnabled = _config.enabled
-  _config = { enabled, idleThresholdMinutes: threshold, intensity }
+  const sanitized = sanitizeConfig({ ...config, enabled, idleThresholdMinutes: threshold })
+  _config = sanitized.config
+  _notice = sanitized.notice
   _error = null
   persistConfig()
 
   if (enabled && !wasEnabled) {
     _idleSeconds = 0
+    resetSchedule()
     startPolling()
   } else if (!enabled && wasEnabled) {
     stopPolling()
     killBurstChild()
+    resetSchedule()
     _phase = 'watching'
     _idleSeconds = 0
   } else if (enabled) {
-    // Threshold/intensity changed while active — restart the clock so the new
-    // threshold applies from now instead of firing immediately on old idle time.
+    // Config changed while active — replan from the current idle state so the
+    // new threshold/rhythm applies immediately.
+    resetSchedule()
     startPolling()
   }
 
   updateTrayWatch(enabled)
   devLog(
     'INFO',
-    `constant-watch: configured — enabled=${enabled}, threshold=${threshold} min, intensity=${intensity}`,
+    `constant-watch: configured — enabled=${enabled}, threshold=${threshold} min, intensity=${intensity}, rhythm=${_config.rhythm} x${_config.burstsPerWindow}, humanPauses=${_config.humanPauses}`,
   )
   pushStatus()
-  return { success: true }
+  return { success: true, notice: _notice ?? undefined }
 }
 
 /** Kill any running burst child. Called from app before-quit. */

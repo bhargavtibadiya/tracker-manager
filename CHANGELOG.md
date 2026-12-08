@@ -7,6 +7,42 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.1.0] — 2026-12-08
+
+**Author:** Bhargav Tibadiya
+
+### Added
+
+- **Human timing for Constant Watch** — bursts are no longer metronome-regular,
+  so idle-watching systems can't pattern-match them.
+  - **Random burst placement:** each idle window (your threshold) is split into
+    equal slices by burst count and every burst fires at a random moment inside
+    its own slice — never even spacing, never crossing the threshold.
+  - **Random burst length:** 8–22 seconds per burst (was a fixed ~15 s), with
+    randomized micro-timing and scroll amounts inside each burst.
+  - **Rhythm control:** Steady (1–3 bursts/window, default 1), Active (2–4,
+    default 2), Aggressive (3–5, default 3) with a static +/− stepper per level.
+    Levels gate on the idle threshold: Steady only at 1–3 min, +Active at 4–6,
+    +Aggressive at 7–10. Unavailable levels show greyed out with the unlock rule.
+  - **Auto-stepdown:** lowering the threshold below your rhythm's minimum drops
+    you to the highest allowed level and says so in the status card.
+  - **Fit check:** burst counts are capped so each slice fits the longest 22 s
+    burst plus breathing room (1 min → 1 burst, 2 min → 2, 3 min → 3).
+  - **Human pauses toggle** (default off): about 1 in 10 windows stays quiet,
+    like you stepped away; the silence is capped at ~1.33× your threshold.
+  - Status card now shows the rhythm summary and a next-burst countdown
+    (or "Quiet stretch" during a human pause).
+  - All new settings persist in `ui-settings.json`.
+  — `electron/core/constant-watch.ts`, `src/App.tsx`,
+  `src/hooks/useConstantWatch.ts`, `src/components/ui/RadioGroup.tsx`,
+  `src/types/electron-api.d.ts`
+
+### Build
+
+- Version bumped to `1.1.0` in `package.json` and `src/constants/app.constants.ts`.
+
+---
+
 ## [1.0.19] — 2026-12-08
 
 **Author:** Bhargav Tibadiya

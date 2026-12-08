@@ -15,6 +15,8 @@ export interface RadioOption<T extends string> {
   value: T
   label: string
   tooltip?: ReactNode
+  /** Greys out a single option (e.g. rhythm levels locked by another setting). */
+  disabled?: boolean
 }
 
 export interface RadioGroupProps<T extends string> {
@@ -50,6 +52,7 @@ const RadioGroup = <T extends string>({
     >
       {options.map((option) => {
         const isSelected = value === option.value
+        const isDisabled = disabled || option.disabled === true
         const inputId = `${name}-${option.value}`
 
         return (
@@ -62,7 +65,7 @@ const RadioGroup = <T extends string>({
               isSelected
                 ? 'bg-[rgba(123,45,59,0.04)] border-editorial-primary shadow-input-focus'
                 : 'bg-editorial-surface border-editorial-border hover:bg-editorial-secondary hover:border-[#c0a898]',
-              disabled && 'opacity-40 cursor-not-allowed pointer-events-none',
+              isDisabled && 'opacity-40 cursor-not-allowed pointer-events-none',
             )}
           >
             {/* {isSelected && (
@@ -74,7 +77,7 @@ const RadioGroup = <T extends string>({
               name={name}
               value={option.value}
               checked={isSelected}
-              disabled={disabled}
+              disabled={isDisabled}
               onChange={() => onChange(option.value)}
               className="sr-only"
             />

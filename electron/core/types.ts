@@ -69,23 +69,31 @@ export interface TrayTimerPayload {
 
 export type WatchIntensity = 'light' | 'medium' | 'high'
 export type WatchPhase = 'watching' | 'burst'
+export type WatchRhythm = 'steady' | 'active' | 'aggressive'
 
 export interface ConstantWatchConfig {
   enabled: boolean
   idleThresholdMinutes: number
   intensity: WatchIntensity
+  rhythm: WatchRhythm
+  burstsPerWindow: number
+  humanPauses: boolean
 }
 
 export interface ConstantWatchStatusPayload extends ConstantWatchConfig {
   phase: WatchPhase
   idleSeconds: number
   lastBurstAt: string | null
+  nextBurstInSeconds: number | null
+  quietStretch: boolean
+  notice: string | null
   error: string | null
 }
 
 export interface ConstantWatchConfigureResult {
   success: boolean
   error?: string
+  notice?: string
 }
 
 // ============================================================================

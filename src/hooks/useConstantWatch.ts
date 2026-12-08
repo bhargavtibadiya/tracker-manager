@@ -10,14 +10,21 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 type WatchIntensity = 'light' | 'medium' | 'high'
 type WatchPhase = 'watching' | 'burst'
+export type WatchRhythm = 'steady' | 'active' | 'aggressive'
 
 export interface ConstantWatchState {
   enabled: boolean
   idleThresholdMinutes: number
   intensity: WatchIntensity
+  rhythm: WatchRhythm
+  burstsPerWindow: number
+  humanPauses: boolean
   phase: WatchPhase
   idleSeconds: number
   lastBurstAt: string | null
+  nextBurstInSeconds: number | null
+  quietStretch: boolean
+  notice: string | null
   error: string | null
 }
 
@@ -25,11 +32,15 @@ export interface ConstantWatchConfigInput {
   enabled: boolean
   idleThresholdMinutes: number
   intensity: WatchIntensity
+  rhythm: WatchRhythm
+  burstsPerWindow: number
+  humanPauses: boolean
 }
 
 interface ConfigureResult {
   success: boolean
   error?: string
+  notice?: string
 }
 
 // ============================================================================
@@ -40,9 +51,15 @@ const DEFAULT_STATE: ConstantWatchState = {
   enabled: false,
   idleThresholdMinutes: 5,
   intensity: 'medium',
+  rhythm: 'steady',
+  burstsPerWindow: 1,
+  humanPauses: false,
   phase: 'watching',
   idleSeconds: 0,
   lastBurstAt: null,
+  nextBurstInSeconds: null,
+  quietStretch: false,
+  notice: null,
   error: null,
 }
 
@@ -91,12 +108,14 @@ const useConstantWatch = () => {
   // ── Actions ───────────────────────────────────────────────────────────────
   const configure = useCallback(async (config: ConstantWatchConfigInput): Promise<ConfigureResult> => {
     // Optimistic local update so the UI responds immediately
-    setState((prev) => ({ ...prev, ...config }))
+    setState((prev) => ({ ...prev, ...config, notice: null }))
     if (!hasElectronAPI()) return { success: true }
     try {
       const result = await window.electronAPI!.constantWatch.configure(config)
       if (!result.success && result.error) {
         setState((prev) => ({ ...prev, error: result.error ?? null }))
+      } else if (result.notice) {
+        setState((prev) => ({ ...prev, notice: result.notice ?? null }))
       }
       return result
     } catch (err) {

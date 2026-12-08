@@ -50,22 +50,31 @@ type WatchIntensity = 'light' | 'medium' | 'high'
 
 type WatchPhase = 'watching' | 'burst'
 
+type WatchRhythm = 'steady' | 'active' | 'aggressive'
+
 interface ConstantWatchConfig {
   enabled: boolean
   idleThresholdMinutes: number
   intensity: WatchIntensity
+  rhythm: WatchRhythm
+  burstsPerWindow: number
+  humanPauses: boolean
 }
 
 interface ConstantWatchStatusPayload extends ConstantWatchConfig {
   phase: WatchPhase
   idleSeconds: number
   lastBurstAt: string | null
+  nextBurstInSeconds: number | null
+  quietStretch: boolean
+  notice: string | null
   error: string | null
 }
 
 interface ConstantWatchConfigureResult {
   success: boolean
   error?: string
+  notice?: string
 }
 
 interface ElectronAPI {

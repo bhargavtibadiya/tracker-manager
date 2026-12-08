@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bot, Download, Eye, Moon, Power, ShieldCheck, ScrollText, SlidersHorizontal, Sun, Timer, X, Zap } from 'lucide-react'
+import { Bot, Download, Eye, Activity, Coffee, Minus, Moon, Plus, Power, ShieldCheck, ScrollText, SlidersHorizontal, Sun, Timer, X, Zap } from 'lucide-react'
 import PrerequisiteStatusButton from '@/components/features/PrerequisiteStatusButton'
 import {
   Alert,
@@ -109,6 +109,46 @@ const WATCH_ENABLE_TOOLTIP = (
     Watches your system idle time and simulates a short burst of harmless
     input when you have been away for the chosen threshold, so apps never
     see you as idle. Never clicks, never presses lone modifier keys.
+  </>
+)
+
+type WatchRhythmLevel = 'steady' | 'active' | 'aggressive'
+
+const RHYTHM_DEFAULT_BURSTS: Record<WatchRhythmLevel, number> = {
+  steady: 1,
+  active: 2,
+  aggressive: 3,
+}
+
+const RHYTHM_RANGE_LIMITS: Record<WatchRhythmLevel, { min: number; max: number }> = {
+  steady: { min: 1, max: 3 },
+  active: { min: 2, max: 4 },
+  aggressive: { min: 3, max: 5 },
+}
+
+const WATCH_RHYTHM_OPTIONS: { value: WatchRhythmLevel; label: string; tooltip: React.ReactNode }[] = [
+  {
+    value: 'steady',
+    label: 'Steady',
+    tooltip: <>1–3 bursts per idle window. Always available.</>,
+  },
+  {
+    value: 'active',
+    label: 'Active',
+    tooltip: <>2–4 bursts per idle window. Unlocks at a 4+ min threshold.</>,
+  },
+  {
+    value: 'aggressive',
+    label: 'Aggressive',
+    tooltip: <>3–5 bursts per idle window. Unlocks at a 7+ min threshold.</>,
+  },
+]
+
+const HUMAN_PAUSES_TOOLTIP = (
+  <>
+    Occasionally stays quiet for one cycle, like you stepped away. The pause
+    is never longer than about a third past your threshold. May briefly show
+    you as away.
   </>
 )
 
@@ -300,12 +340,22 @@ const App = () => {
   const { playStartEnd, playSecondBeep } = useSound()
 
   const applyWatchConfig = useCallback(
-    (patch: Partial<{ enabled: boolean; idleThresholdMinutes: number; intensity: 'light' | 'medium' | 'high' }>) => {
+    (patch: Partial<{
+      enabled: boolean
+      idleThresholdMinutes: number
+      intensity: 'light' | 'medium' | 'high'
+      rhythm: WatchRhythmLevel
+      burstsPerWindow: number
+      humanPauses: boolean
+    }>) => {
       setWatchSetupError(null)
       void configureWatch({
         enabled: watchState.enabled,
         idleThresholdMinutes: watchState.idleThresholdMinutes,
         intensity: watchState.intensity,
+        rhythm: watchState.rhythm,
+        burstsPerWindow: watchState.burstsPerWindow,
+        humanPauses: watchState.humanPauses,
         ...patch,
       }).then((result) => {
         if (!result.success) setWatchSetupError(result.error ?? 'Could not apply the constant watch settings.')
@@ -331,6 +381,49 @@ const App = () => {
   )
 
   const watchError = watchState.error ?? watchSetupError
+
+  const watchRhythmOptions = useMemo(
+    () =>
+      WATCH_RHYTHM_OPTIONS.map((option) => ({
+        ...option,
+        disabled:
+          (option.value === 'active' && watchState.idleThresholdMinutes < 4) ||
+          (option.value === 'aggressive' && watchState.idleThresholdMinutes < 7),
+      })),
+    [watchState.idleThresholdMinutes],
+  )
+
+  const burstStepBounds = useMemo(() => {
+    const limits = RHYTHM_RANGE_LIMITS[watchState.rhythm]
+    return { min: limits.min, max: Math.min(limits.max, Math.max(1, watchState.idleThresholdMinutes)) }
+  }, [watchState.rhythm, watchState.idleThresholdMinutes])
+
+  const handleRhythmChange = useCallback(
+    (rhythm: WatchRhythmLevel) => {
+      applyWatchConfig({ rhythm, burstsPerWindow: RHYTHM_DEFAULT_BURSTS[rhythm] })
+    },
+    [applyWatchConfig],
+  )
+
+  const handleBurstStep = useCallback(
+    (delta: 1 | -1) => {
+      const next = Math.min(
+        Math.max(watchState.burstsPerWindow + delta, burstStepBounds.min),
+        burstStepBounds.max,
+      )
+      if (next !== watchState.burstsPerWindow) applyWatchConfig({ burstsPerWindow: next })
+    },
+    [applyWatchConfig, watchState.burstsPerWindow, burstStepBounds],
+  )
+
+  const rhythmSummary = `${watchState.rhythm.charAt(0).toUpperCase() + watchState.rhythm.slice(1)} · ${watchState.burstsPerWindow} burst${watchState.burstsPerWindow === 1 ? '' : 's'}/window`
+
+  const nextBurstDisplay = useMemo(() => {
+    if (!watchState.enabled) return '—'
+    if (watchState.quietStretch) return 'Quiet stretch (Human pauses)'
+    if (watchState.nextBurstInSeconds === null) return '—'
+    return `~${formatIdleClock(watchState.nextBurstInSeconds)}`
+  }, [watchState.enabled, watchState.quietStretch, watchState.nextBurstInSeconds])
 
   // ============================================================================
   // COMPUTED VALUES
@@ -1031,8 +1124,97 @@ const App = () => {
                   layout="inline"
                 />
                 <p className="mt-3 font-body text-xs text-editorial-muted leading-relaxed">
-                  Each burst runs about 15 seconds with small pauses between actions, then
-                  waits for the next idle stretch. Never real clicks, never lone modifier keys.
+                  Each burst runs a random 8–22 seconds with small pauses between actions,
+                  at random moments that never cross your threshold. Never real clicks,
+                  never lone modifier keys.
+                </p>
+              </Card>
+
+              {/* Rhythm */}
+              <Card padding="sm">
+                <div className="flex items-center justify-between gap-2 border-b border-editorial-border pb-2 mb-4">
+                  <div className="flex items-center gap-2.5">
+                    <SectionIcon><Activity size={13} strokeWidth={1.75} /></SectionIcon>
+                    <SectionLabel bordered={false} className="mb-0 pb-0">Rhythm</SectionLabel>
+                  </div>
+                  <span className="font-body text-[9px] font-bold uppercase tracking-widest text-editorial-muted select-none">
+                    Active 4+ min · Aggressive 7+ min
+                  </span>
+                </div>
+                <RadioGroup
+                  name="watch-rhythm"
+                  value={watchState.rhythm}
+                  options={watchRhythmOptions}
+                  onChange={handleRhythmChange}
+                  layout="inline"
+                />
+                <div className="mt-4 flex items-center justify-between gap-3">
+                  <p className="font-body text-xs text-editorial-muted leading-relaxed flex-1 min-w-0">
+                    How often it acts while you're away. More bursts = shorter quiet
+                    stretches, still fully random.
+                  </p>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleBurstStep(-1)}
+                      disabled={watchState.burstsPerWindow <= burstStepBounds.min}
+                      aria-label="Fewer bursts per window"
+                      className={cn(
+                        'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
+                        'transition-colors duration-150',
+                        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
+                        'border-editorial-border text-editorial-muted hover:bg-editorial-secondary hover:text-editorial-text-primary',
+                        'disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-editorial-muted',
+                      )}
+                    >
+                      <Minus size={13} strokeWidth={2.5} />
+                    </button>
+                    <span className="font-body text-sm font-semibold text-editorial-text-primary tabular-nums whitespace-nowrap text-center select-none">
+                      {watchState.burstsPerWindow} / window
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleBurstStep(1)}
+                      disabled={watchState.burstsPerWindow >= burstStepBounds.max}
+                      aria-label="More bursts per window"
+                      className={cn(
+                        'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
+                        'transition-colors duration-150',
+                        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
+                        'border-editorial-border text-editorial-muted hover:bg-editorial-secondary hover:text-editorial-text-primary',
+                        'disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-editorial-muted',
+                      )}
+                    >
+                      <Plus size={13} strokeWidth={2.5} />
+                    </button>
+                  </div>
+                </div>
+              </Card>
+
+              {/* Human Pauses */}
+              <Card padding="sm">
+                <div className="border-b border-editorial-border pb-1 mb-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2.5">
+                      <SectionIcon><Coffee size={13} strokeWidth={1.75} /></SectionIcon>
+                      <SectionLabel bordered={false} className="mb-0 pb-0">Human Pauses</SectionLabel>
+                    </div>
+                    {DOT_DECORATION}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-x-5 gap-y-3 py-1">
+                  <Checkbox
+                    label="Allow quiet stretches"
+                    tooltip={HUMAN_PAUSES_TOOLTIP}
+                    checked={watchState.humanPauses}
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                      applyWatchConfig({ humanPauses: event.target.checked })
+                    }
+                  />
+                </div>
+                <p className="mt-3 font-body text-xs text-editorial-muted leading-relaxed">
+                  About 1 in 10 windows stays completely quiet, like you stepped away. The pause is
+                  never longer than roughly a third past your threshold. May briefly show you as away.
                 </p>
               </Card>
 
@@ -1050,6 +1232,11 @@ const App = () => {
                     {watchError}
                   </Alert>
                 )}
+                {watchState.notice && !watchError && (
+                  <Alert variant="warning" title="Adjusted" className="!mb-2">
+                    {watchState.notice}
+                  </Alert>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="min-w-0">
                     <p className="font-body text-[10px] font-bold uppercase tracking-label text-editorial-muted mb-1">
@@ -1065,6 +1252,22 @@ const App = () => {
                     </p>
                     <p className="font-body text-sm sm:text-base text-editorial-text-primary truncate">
                       {watchState.lastBurstAt ?? '—'}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-body text-[10px] font-bold uppercase tracking-label text-editorial-muted mb-1">
+                      Rhythm
+                    </p>
+                    <p className="font-body text-sm sm:text-base text-editorial-text-primary truncate">
+                      {rhythmSummary}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-body text-[10px] font-bold uppercase tracking-label text-editorial-muted mb-1">
+                      Next burst
+                    </p>
+                    <p className="font-body text-sm sm:text-base text-editorial-text-primary truncate">
+                      {nextBurstDisplay}
                     </p>
                   </div>
                 </div>
