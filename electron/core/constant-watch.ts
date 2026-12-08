@@ -11,7 +11,7 @@ import type { BrowserWindow } from 'electron'
 import { devLog } from './dev-logger.js'
 import { writeLog } from './logger.js'
 import { detectPythonBinary, getScriptsDir } from './python-deps.js'
-import { updateTrayWatch } from './tray.js'
+import { registerWatchToggle, updateTrayWatch } from './tray.js'
 import { IPC_CHANNELS } from './types.js'
 import type {
   ConstantWatchConfig,
@@ -84,8 +84,15 @@ let _notice: string | null = null
 let _idleAnchor: number | null = null
 /** Wall-clock ms of the start of the window the current schedule belongs to. */
 let _scheduleWindowStart = 0
-/** Sorted wall-clock fire times for the current window's remaining bursts. */
-let _schedule: number[] = []
+/**
+ * The next burst's fire time, decided ONCE — at window start for the first
+ * burst, and at the moment a burst fires for the one after it. Never
+ * recomputed between those decisions; null when the window has no burst
+ * left (all fired, or the window was skipped by Human pauses).
+ */
+let _nextBurstAt: number | null = null
+/** How many bursts of the current window have already fired. */
+let _burstsFiredInWindow = 0
 /** True when the current window is intentionally quiet (Human pauses). */
 let _windowSkipped = false
 /** Wall-clock ms when the last burst was fired (0 = none yet). */
@@ -208,14 +215,14 @@ function sanitizeConfig(config: ConstantWatchConfig): { config: ConstantWatchCon
 function buildStatusPayload(): ConstantWatchStatusPayload {
   const now = Date.now()
   const nextBurstInSeconds =
-    _config.enabled && _phase === 'watching' && _schedule.length > 0
-      ? Math.max(0, Math.round((_schedule[0] - now) / 1000))
+    _config.enabled && _phase === 'watching' && _nextBurstAt !== null
+      ? Math.max(0, Math.round((_nextBurstAt - now) / 1000))
       : null
   const windowT = _config.idleThresholdMinutes * 60 * 1000
   const quietStretch =
     _config.enabled &&
     _windowSkipped &&
-    _schedule.length === 0 &&
+    _nextBurstAt === null &&
     now >= _scheduleWindowStart &&
     now < _scheduleWindowStart + windowT
   return {
@@ -244,49 +251,58 @@ function formatBurstTime(date: Date): string {
 // ============================================================================
 
 /**
- * Plan all bursts for one window. The window is split into N equal slices and
- * each burst fires at a random moment inside its own slice, clamped so the
- * longest possible burst still ends before the window closes — the pattern is
- * never evenly spaced and never crosses the idle threshold.
+ * Decide ONE burst's fire time. Burst times are decided lazily: the first
+ * burst when its window starts, each following burst only at the moment the
+ * previous one fires. A decided time is never recomputed in between — the
+ * countdown the user sees always counts down to a fixed target.
  *
- * When Human pauses rolls a skip (~1 in 10), the window gets no bursts at
- * all; the NEXT window is then planned with its first burst forced into the
- * first third of the window, so total silence stays under ~1.33x the
- * threshold.
+ * The window is split into N equal slices and burst i fires at a random
+ * moment inside its own slice, clamped so the longest possible burst still
+ * ends before the window closes — the pattern is never evenly spaced and
+ * never crosses the idle threshold.
  */
-function planWindow(windowStart: number, afterSkip: boolean): void {
-  _scheduleWindowStart = windowStart
-  _schedule = []
-
-  if (_config.humanPauses && !afterSkip && Math.random() < HUMAN_PAUSE_PROBABILITY) {
-    _windowSkipped = true
-    devLog('INFO', 'constant-watch: window skipped (human pause)')
-    return
-  }
-  _windowSkipped = false
-
+function decideBurst(windowStart: number, burstIndex: number, afterSkip: boolean): number {
   const T = _config.idleThresholdMinutes * 60 * 1000
   const N = _config.burstsPerWindow
   const burstMaxMs = BURST_MAX_SECONDS * 1000
 
-  for (let i = 0; i < N; i++) {
-    const sliceStart = windowStart + (i * T) / N
-    const sliceEnd = windowStart + ((i + 1) * T) / N
-    const lo = sliceStart + 1000
-    let hi = Math.min(sliceEnd, windowStart + T) - burstMaxMs - 2000
-    if (afterSkip && i === 0) {
-      // Cap total silence after a skipped window at ~1.33x the threshold.
-      hi = Math.min(hi, windowStart + HUMAN_PAUSE_SILENCE_CAP * T - burstMaxMs - 2000)
-    }
-    const t = hi <= lo ? lo : lo + Math.random() * (hi - lo)
-    _schedule.push(t)
+  const sliceStart = windowStart + (burstIndex * T) / N
+  const sliceEnd = windowStart + ((burstIndex + 1) * T) / N
+  const lo = sliceStart + 1000
+  let hi = Math.min(sliceEnd, windowStart + T) - burstMaxMs - 2000
+  if (afterSkip && burstIndex === 0) {
+    // Cap total silence after a skipped window at ~1.33x the threshold.
+    hi = Math.min(hi, windowStart + HUMAN_PAUSE_SILENCE_CAP * T - burstMaxMs - 2000)
   }
+  return hi <= lo ? lo : lo + Math.random() * (hi - lo)
+}
+
+/**
+ * Start a new window and decide ONLY its first burst. When Human pauses
+ * rolls a skip (~1 in 10) the window gets no bursts at all; the NEXT window
+ * is then started with its first burst forced into the first third of the
+ * window, so total silence stays under ~1.33x the threshold.
+ */
+function startWindow(windowStart: number, afterSkip: boolean): void {
+  _scheduleWindowStart = windowStart
+  _burstsFiredInWindow = 0
+
+  if (_config.humanPauses && !afterSkip && Math.random() < HUMAN_PAUSE_PROBABILITY) {
+    _windowSkipped = true
+    _nextBurstAt = null
+    devLog('INFO', 'constant-watch: window skipped (human pause)')
+    return
+  }
+  _windowSkipped = false
+  _nextBurstAt = decideBurst(windowStart, 0, afterSkip)
+  devLog('INFO', `constant-watch: burst 1/${_config.burstsPerWindow} decided, fires in ${Math.round((_nextBurstAt - windowStart) / 1000)}s`)
 }
 
 function resetSchedule(): void {
   _idleAnchor = null
   _scheduleWindowStart = 0
-  _schedule = []
+  _nextBurstAt = null
+  _burstsFiredInWindow = 0
   _windowSkipped = false
   _lastBurstFiredAt = 0
 }
@@ -426,17 +442,23 @@ function startPolling(): void {
     const ownRecentInput = _lastBurstFiredAt > 0 && lastInputAt <= _lastBurstFiredAt + OWN_INPUT_MARGIN_MS
     if (!ownRecentInput && (_idleAnchor === null || lastInputAt > _idleAnchor)) {
       _idleAnchor = lastInputAt
-      planWindow(_idleAnchor, false)
+      startWindow(_idleAnchor, false)
     }
 
     // Roll over into the next window once this one has fully elapsed.
     const T = _config.idleThresholdMinutes * 60 * 1000
     if (_scheduleWindowStart > 0 && now >= _scheduleWindowStart + T) {
-      planWindow(_scheduleWindowStart + T, _windowSkipped)
+      startWindow(_scheduleWindowStart + T, _windowSkipped)
     }
 
-    if (_phase === 'watching' && _schedule.length > 0 && now >= _schedule[0]) {
-      _schedule.shift()
+    if (_phase === 'watching' && _nextBurstAt !== null && now >= _nextBurstAt) {
+      // A burst runs now — decide the NEXT burst's time exactly once, here,
+      // and never again until that burst fires.
+      _burstsFiredInWindow++
+      _nextBurstAt =
+        _burstsFiredInWindow < _config.burstsPerWindow
+          ? decideBurst(_scheduleWindowStart, _burstsFiredInWindow, false)
+          : null
       fireBurst()
     } else {
       pushStatus()
@@ -460,6 +482,17 @@ export function initConstantWatch(getWindow: () => BrowserWindow | null): void {
   _config = config
   _notice = notice
   updateTrayWatch(_config.enabled)
+
+  // Tray left-click toggle: stop when running; when starting from the tray,
+  // always use the standard defaults (5 min, Medium, Steady x1, pauses off)
+  // rather than whatever the UI last had.
+  registerWatchToggle(() => {
+    if (_config.enabled) {
+      configureConstantWatch({ ..._config, enabled: false })
+    } else {
+      configureConstantWatch({ ...DEFAULT_CONFIG, enabled: true })
+    }
+  })
   if (_config.enabled) {
     devLog('INFO', `constant-watch: restored enabled state (threshold ${_config.idleThresholdMinutes} min, ${_config.intensity}, ${_config.rhythm} x${_config.burstsPerWindow})`)
     startPolling()
