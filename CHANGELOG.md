@@ -7,6 +7,26 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.1.3] — 2026-12-08
+
+**Author:** Bhargav Tibadiya
+
+### Added
+
+- **Reusable Dropdown component** — generic icon-trigger menu in the UI kit
+  (items with icons, hints and danger styling, separators, outside-click and
+  Escape to close), available for future features.
+
+### Changed
+
+- **Header controls redesigned** — the text status pill is replaced by a
+  play/stop icon button that shows the active tab's feature state and starts
+  or stops it on click (play when stopped, stop when running, for both
+  Automation and Constant Watch). Requirements, Activity log and Appearance
+  moved into the new header dropdown menu.
+
+---
+
 ## [1.1.2] — 2026-12-08
 
 **Author:** Bhargav Tibadiya
