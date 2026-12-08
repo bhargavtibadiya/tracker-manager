@@ -65,6 +65,29 @@ export interface TrayTimerPayload {
   hasNoTimer: boolean
 }
 
+// ── Constant Watch ────────────────────────────────────────────────────────────
+
+export type WatchIntensity = 'light' | 'medium' | 'high'
+export type WatchPhase = 'watching' | 'burst'
+
+export interface ConstantWatchConfig {
+  enabled: boolean
+  idleThresholdMinutes: number
+  intensity: WatchIntensity
+}
+
+export interface ConstantWatchStatusPayload extends ConstantWatchConfig {
+  phase: WatchPhase
+  idleSeconds: number
+  lastBurstAt: string | null
+  error: string | null
+}
+
+export interface ConstantWatchConfigureResult {
+  success: boolean
+  error?: string
+}
+
 // ============================================================================
 // CONSTANTS
 // ============================================================================
@@ -93,4 +116,7 @@ export const IPC_CHANNELS = {
   TRAY_SET_SHUTDOWN: 'tray:set-shutdown',                          // Main → Renderer: toggle shutdown pref
   TRAY_POST_STOP_OPTIONS_CHANGED: 'tray:post-stop-options-changed', // Renderer → Main: sync pref changes
   TRAY_TIMER_UPDATED: 'tray:timer-updated',                         // Renderer → Main: sync remaining timer for tooltip
+  CONSTANT_WATCH_CONFIGURE: 'constant-watch:configure',             // Renderer → Main: apply watch config (invoke)
+  CONSTANT_WATCH_GET_STATE: 'constant-watch:get-state',             // Renderer → Main: current watch state (invoke)
+  CONSTANT_WATCH_STATUS: 'constant-watch:status',                   // Main → Renderer: live watch state push
 } as const

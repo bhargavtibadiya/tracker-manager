@@ -28,6 +28,7 @@ let _screenLock = false
 let _shutdown = false
 let _remainingSeconds: number | null = null
 let _hasNoTimer = true
+let _watchActive = false
 let _trayHidden = false
 let _settingsLoaded = false
 
@@ -194,10 +195,11 @@ function formatPendingDuration(totalSeconds: number): string {
 }
 
 function buildTrayToolTip(): string {
-  if (!_isRunning) return 'Stopped'
-  if (_hasNoTimer) return 'Running - No limit'
-  if (_remainingSeconds === null) return 'Running'
-  return `Running - ${formatPendingDuration(_remainingSeconds)} Pending`
+  const watchSuffix = _watchActive ? ' | Watch: On' : ''
+  if (!_isRunning) return _watchActive ? `Constant Watch: Active${watchSuffix}` : 'Stopped'
+  if (_hasNoTimer) return `Running - No limit${watchSuffix}`
+  if (_remainingSeconds === null) return `Running${watchSuffix}`
+  return `Running - ${formatPendingDuration(_remainingSeconds)} Pending${watchSuffix}`
 }
 
 function refreshTrayToolTip(): void {
@@ -211,6 +213,7 @@ function refreshTrayToolTip(): void {
 function buildContextMenu(getWindow: GetWindow): Menu {
   const statusLabel = _isRunning ? '● Running' : '○ Stopped'
   const modeLabel   = `Mode: ${_mode === 'advanced' ? 'Advanced' : 'Basic'}`
+  const watchLabel  = `Constant Watch: ${_watchActive ? 'On' : 'Off'}`
 
   const sendPreset = (hours: number) => {
     const win = getWindow()
@@ -277,6 +280,7 @@ function buildContextMenu(getWindow: GetWindow): Menu {
     },
     { type: 'separator' },
     { label: modeLabel, enabled: false },
+    { label: watchLabel, enabled: false },
     { type: 'separator' },
     {
       label: 'Open Application',
@@ -389,7 +393,7 @@ export function updateTrayStatus(isRunning: boolean): void {
     _hasNoTimer = true
   }
   if (!tray) return
-  tray.setImage(buildTrayIcon(isRunning))
+  tray.setImage(buildTrayIcon(isRunning || _watchActive))
   refreshTrayToolTip()
   tray.setContextMenu(buildContextMenu(_getWindow))
 }
@@ -425,6 +429,19 @@ export function updateTrayPostStopOptions(screenLock: boolean, shutdown: boolean
   _shutdown = shutdown
   if (!tray) return
   tray.setContextMenu(buildContextMenu(_getWindow))
+}
+
+/**
+ * Reflect the constant-watch active state in the tray icon, tooltip and menu.
+ * The icon shows the running Petals mark while either automation or the
+ * constant watch is active. Called from constant-watch.ts on config changes.
+ */
+export function updateTrayWatch(watchActive: boolean): void {
+  _watchActive = watchActive
+  if (!tray) return
+  tray.setImage(buildTrayIcon(_isRunning || _watchActive))
+  refreshTrayToolTip()
+  if (_getWindow) tray.setContextMenu(buildContextMenu(_getWindow))
 }
 
 /** Destroy the tray on app exit. */

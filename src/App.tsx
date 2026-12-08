@@ -3,7 +3,7 @@
 // ============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bot, Download, Moon, Power, ShieldCheck, ScrollText, SlidersHorizontal, Sun, Timer, Zap } from 'lucide-react'
+import { Bot, Download, Eye, Moon, Power, ShieldCheck, ScrollText, SlidersHorizontal, Sun, Timer, X, Zap } from 'lucide-react'
 import PrerequisiteStatusButton from '@/components/features/PrerequisiteStatusButton'
 import {
   Alert,
@@ -25,6 +25,7 @@ import { cn } from '@/utils/cn'
 import { formatDuration, parseTimerInput, timerToSeconds } from '@/utils/format'
 import useAutomation from '@/hooks/useAutomation'
 import useActivityLog from '@/hooks/useActivityLog'
+import useConstantWatch from '@/hooks/useConstantWatch'
 import usePrerequisites from '@/hooks/usePrerequisites'
 import useTheme from '@/hooks/useTheme'
 import useSound from '@/hooks/useSound'
@@ -95,6 +96,59 @@ const EXPORT_LOG_TOOLTIP = (
   </>
 )
 
+const ACTIVITY_LOG_BUTTON_TOOLTIP = (
+  <>
+    Activity log.
+    <br />
+    View automation and constant watch history.
+  </>
+)
+
+const WATCH_ENABLE_TOOLTIP = (
+  <>
+    Watches your system idle time and simulates a short burst of harmless
+    input when you have been away for the chosen threshold, so apps never
+    see you as idle. Never clicks, never presses lone modifier keys.
+  </>
+)
+
+const WATCH_THRESHOLD_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({
+  value: String(n),
+  label: String(n),
+}))
+
+const WATCH_INTENSITY_OPTIONS: { value: 'light' | 'medium' | 'high'; label: string; tooltip: React.ReactNode }[] = [
+  {
+    value: 'light',
+    label: 'Light',
+    tooltip: (
+      <>
+        Invisible mouse jiggle only — the cursor moves 2–3 px and straight back.
+        Nothing on screen changes.
+      </>
+    ),
+  },
+  {
+    value: 'medium',
+    label: 'Medium',
+    tooltip: (
+      <>
+        Mouse jiggle plus a small 1–2 notch scroll now and then.
+      </>
+    ),
+  },
+  {
+    value: 'high',
+    label: 'High',
+    tooltip: (
+      <>
+        Jiggle + small scroll + harmless key taps (arrow keys, F15/F16).
+        Never real clicks, never lone modifier keys.
+      </>
+    ),
+  },
+]
+
 const START_COUNTDOWN_SECONDS = 10
 
 const DOT_DECORATION = (
@@ -114,6 +168,18 @@ const getStatusBadge = (status: AutomationStatus) => {
   if (status === 'countdown') return { label: 'Starting', variant: 'warning' as const }
   if (status === 'error') return { label: 'Error', variant: 'error' as const }
   return { label: 'Stopped', variant: 'neutral' as const }
+}
+
+const getWatchStatusBadge = (enabled: boolean, phase: 'watching' | 'burst') => {
+  if (!enabled) return { label: 'Off', variant: 'neutral' as const }
+  if (phase === 'burst') return { label: 'Bursting', variant: 'warning' as const }
+  return { label: 'Watching', variant: 'running' as const }
+}
+
+const formatIdleClock = (totalSeconds: number): string => {
+  const m = Math.floor(totalSeconds / 60)
+  const s = totalSeconds % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
 // ============================================================================
@@ -179,7 +245,9 @@ const App = () => {
   /** When true, screen lock countdown is followed by the shutdown countdown. */
   const [pendingShutdownAfterLock, setPendingShutdownAfterLock] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<'main' | 'log'>('main')
+  const [activeTab, setActiveTab] = useState<'main' | 'watch'>('main')
+  const [showLogOverlay, setShowLogOverlay] = useState(false)
+  const [watchSetupError, setWatchSetupError] = useState<string | null>(null)
   const [showPrereqSuccessModal, setShowPrereqSuccessModal] = useState(false)
   const [showPrereqFailureModal, setShowPrereqFailureModal] = useState(false)
   const [prereqFailureMessage, setPrereqFailureMessage] = useState<string | null>(null)
@@ -209,6 +277,7 @@ const App = () => {
 
   const { entries: logEntries, exportLog } = useActivityLog()
   const { isDark, cycleTheme, themeMode } = useTheme()
+  const { state: watchState, configure: configureWatch } = useConstantWatch()
 
   const handlePrereqInstallSuccess = useCallback(() => {
     setShowPrereqSuccessModal(true)
@@ -229,6 +298,39 @@ const App = () => {
   })
 
   const { playStartEnd, playSecondBeep } = useSound()
+
+  const applyWatchConfig = useCallback(
+    (patch: Partial<{ enabled: boolean; idleThresholdMinutes: number; intensity: 'light' | 'medium' | 'high' }>) => {
+      setWatchSetupError(null)
+      void configureWatch({
+        enabled: watchState.enabled,
+        idleThresholdMinutes: watchState.idleThresholdMinutes,
+        intensity: watchState.intensity,
+        ...patch,
+      }).then((result) => {
+        if (!result.success) setWatchSetupError(result.error ?? 'Could not apply the constant watch settings.')
+      })
+    },
+    [configureWatch, watchState],
+  )
+
+  const handleWatchEnableChange = useCallback(
+    (enabled: boolean) => {
+      if (enabled && !prerequisitesReady) {
+        setWatchSetupError('Requirements not met. Click the package icon in the header to install.')
+        return
+      }
+      applyWatchConfig({ enabled })
+    },
+    [applyWatchConfig, prerequisitesReady],
+  )
+
+  const watchStatusBadge = useMemo(
+    () => getWatchStatusBadge(watchState.enabled, watchState.phase),
+    [watchState.enabled, watchState.phase],
+  )
+
+  const watchError = watchState.error ?? watchSetupError
 
   // ============================================================================
   // COMPUTED VALUES
@@ -588,8 +690,8 @@ const App = () => {
         style={{ maxWidth: APP_MAX_WIDTH }}
       >
         {/* Header */}
-        <header className="relative z-20 flex-shrink-0 border-b border-editorial-border bg-editorial-base px-4 sm:px-5 py-3 sm:py-4">
-          <div className="flex items-center justify-between gap-3">
+        <header className="relative z-20 flex-shrink-0 border-b border-editorial-border bg-editorial-base px-2.5 py-3 sm:py-4">
+          <div className="flex items-center justify-between gap-2">
             {/* <h1 className="font-display  text-2xl sm:text-4xl font-light text-editorial-text-primary leading-none truncate">
               {APP_NAME}
             </h1> */}
@@ -597,48 +699,65 @@ const App = () => {
             {/* Tab Bar */}
             <div className="flex-shrink-0 flex items-center bg-editorial-base">
               <div
-                className="flex items-center gap-0.5 p-1 rounded-full"
+                className="flex items-center gap-0.5 p-0.5 rounded-full"
                 style={{ background: 'var(--color-bg-secondary)' }}
               >
                 <button
                   type="button"
                   onClick={() => setActiveTab('main')}
                   className={cn(
-                    'flex items-center gap-1.5 px-3 py-1 rounded-full font-body text-[11px] font-bold tracking-widest transition-all duration-200 select-none',
+                    'flex items-center gap-1 px-2 py-1 rounded-full font-body text-[10px] font-bold tracking-wider transition-all duration-200 select-none',
                     activeTab === 'main'
                       ? 'bg-editorial-surface text-editorial-text-primary'
                       : 'text-editorial-muted hover:text-editorial-text-secondary',
                   )}
                   style={activeTab === 'main' ? { boxShadow: '0 1px 4px rgba(44,24,16,0.10)' } : undefined}
                 >
-                  <SlidersHorizontal size={12} strokeWidth={2.5} />
-                  Main
+                  <SlidersHorizontal size={11} strokeWidth={2.5} />
+                  Automation
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('log')}
+                  onClick={() => setActiveTab('watch')}
                   className={cn(
-                    'flex items-center gap-1.5 px-3 py-1 rounded-full font-body text-[11px] font-bold tracking-widest transition-all duration-200 select-none',
-                    activeTab === 'log'
+                    'flex items-center gap-1 px-2 py-1 rounded-full font-body text-[10px] font-bold tracking-wider transition-all duration-200 select-none',
+                    activeTab === 'watch'
                       ? 'bg-editorial-surface text-editorial-text-primary'
                       : 'text-editorial-muted hover:text-editorial-text-secondary',
                   )}
-                  style={activeTab === 'log' ? { boxShadow: '0 1px 4px rgba(44,24,16,0.10)' } : undefined}
+                  style={activeTab === 'watch' ? { boxShadow: '0 1px 4px rgba(44,24,16,0.10)' } : undefined}
                 >
-                  <ScrollText size={12} strokeWidth={2.5} />
-                  Log
+                  <Eye size={11} strokeWidth={2.5} />
+                  Constant Watch
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              <Badge variant={statusBadge.variant} className="!text-[9px] !px-2">{statusBadge.label}</Badge>
 
               <PrerequisiteStatusButton
                 status={prereqStatus}
                 onInstall={handlePrereqInstallClick}
                 disabled={isActive}
               />
+
+              {/* Activity log — opens the log overlay */}
+              <Tooltip content={ACTIVITY_LOG_BUTTON_TOOLTIP} maxWidth={220} placement="bottom">
+                <button
+                  type="button"
+                  onClick={() => setShowLogOverlay(true)}
+                  aria-label="Open activity log"
+                  className={cn(
+                    'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
+                    'transition-colors duration-150',
+                    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
+                    'border-editorial-border text-editorial-muted hover:bg-editorial-secondary hover:text-editorial-text-primary',
+                  )}
+                >
+                  <ScrollText size={15} strokeWidth={2} />
+                </button>
+              </Tooltip>
 
               {/* Theme toggle — switches between light and dark */}
               <Tooltip
@@ -655,7 +774,7 @@ const App = () => {
                   onClick={cycleTheme}
                   aria-label={`Appearance: ${themeMode} mode`}
                   className={cn(
-                    'inline-flex items-center justify-center w-8 h-8 rounded-editorial border-[1.5px]',
+                    'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
                     'transition-colors duration-150',
                     'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
                     'border-editorial-border text-editorial-muted hover:bg-editorial-secondary hover:text-editorial-text-primary',
@@ -845,49 +964,112 @@ const App = () => {
             </>
           )}
 
-          {activeTab === 'log' && (
-            <Card className="flex flex-col flex-1 min-h-0 overflow-hidden" padding="sm">
-              <div className="flex items-center justify-between mb-4 flex-shrink-0 border-b border-editorial-border pb-2">
-                <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                  <SectionIcon><ScrollText size={13} strokeWidth={1.75} /></SectionIcon>
-                  <SectionLabel bordered={false} className="mb-0 pb-0">Activity Log</SectionLabel>
+          {activeTab === 'watch' && (
+            <>
+              {/* Constant Watch — enable */}
+              <Card padding="sm">
+                <div className="border-b border-editorial-border pb-1 mb-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2.5">
+                      <SectionIcon><Eye size={13} strokeWidth={1.75} /></SectionIcon>
+                      <SectionLabel bordered={false} className="mb-0 pb-0">Constant Watch</SectionLabel>
+                    </div>
+                    {DOT_DECORATION}
+                  </div>
                 </div>
-                <Tooltip content={EXPORT_LOG_TOOLTIP} maxWidth={220} placement="top">
-                  <button
-                    type="button"
-                    onClick={handleExportLog}
-                    aria-label="Export activity log"
-                    className={cn(
-                      'inline-flex items-center justify-center w-8 h-8 rounded-editorial',
-                      'text-editorial-muted hover:text-editorial-text-primary hover:bg-editorial-secondary',
-                      'transition-colors duration-150',
-                      'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
-                    )}
-                  >
-                    <Download size={16} strokeWidth={2} />
-                  </button>
-                </Tooltip>
-              </div>
+                <div className="flex flex-wrap gap-x-5 gap-y-3 py-1">
+                  <Checkbox
+                    label="Enable Constant Watch"
+                    tooltip={WATCH_ENABLE_TOOLTIP}
+                    checked={watchState.enabled}
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                      handleWatchEnableChange(event.target.checked)
+                    }
+                  />
+                </div>
+                <p className="mt-3 font-body text-xs text-editorial-muted leading-relaxed">
+                  Simulates a short burst of harmless input when your Mac sits idle past the
+                  threshold, so apps never see you as away. Bursts pause as soon as you
+                  touch the keyboard or mouse.
+                </p>
+              </Card>
 
-              <div className="flex-1 min-h-0 overflow-y-auto rounded-editorial bg-editorial-base pr-1">
-                {logEntries.length === 0 ? (
-                  <p className="p-4 font-body text-sm text-editorial-muted text-center">
-                    No activity recorded yet.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-editorial-border">
-                    {logEntries.map((entry) => (
-                      <li
-                        key={entry}
-                        className="px-3 py-2 font-body text-xs text-editorial-text-secondary hover:bg-editorial-secondary transition-colors duration-150"
-                      >
-                        {entry}
-                      </li>
-                    ))}
-                  </ul>
+              {/* Idle Threshold */}
+              <Card padding="sm">
+                <div className="flex items-center justify-between gap-2 border-b border-editorial-border pb-2 mb-4">
+                  <div className="flex items-center gap-2.5">
+                    <SectionIcon><Timer size={13} strokeWidth={1.75} /></SectionIcon>
+                    <SectionLabel bordered={false} className="mb-0 pb-0">Idle Threshold</SectionLabel>
+                  </div>
+                  <span className="font-body text-[9px] font-bold uppercase tracking-widest text-editorial-muted select-none">
+                    Minutes idle before a burst
+                  </span>
+                </div>
+                <RadioGroup
+                  name="watch-threshold"
+                  value={String(watchState.idleThresholdMinutes)}
+                  options={WATCH_THRESHOLD_OPTIONS}
+                  onChange={(value) => applyWatchConfig({ idleThresholdMinutes: Number(value) })}
+                  layout="inline"
+                />
+              </Card>
+
+              {/* Activity Intensity */}
+              <Card padding="sm">
+                <div className="flex items-center justify-between gap-2 border-b border-editorial-border pb-2 mb-4">
+                  <div className="flex items-center gap-2.5">
+                    <SectionIcon><Zap size={13} strokeWidth={1.75} /></SectionIcon>
+                    <SectionLabel bordered={false} className="mb-0 pb-0">Activity Intensity</SectionLabel>
+                  </div>
+                  {DOT_DECORATION}
+                </div>
+                <RadioGroup
+                  name="watch-intensity"
+                  value={watchState.intensity}
+                  options={WATCH_INTENSITY_OPTIONS}
+                  onChange={(value) => applyWatchConfig({ intensity: value })}
+                  layout="inline"
+                />
+                <p className="mt-3 font-body text-xs text-editorial-muted leading-relaxed">
+                  Each burst runs about 15 seconds with small pauses between actions, then
+                  waits for the next idle stretch. Never real clicks, never lone modifier keys.
+                </p>
+              </Card>
+
+              {/* Status */}
+              <Card padding="sm">
+                <div className="flex items-center justify-between gap-2 border-b border-editorial-border pb-2 mb-5">
+                  <div className="flex items-center gap-2.5">
+                    <SectionIcon><ShieldCheck size={13} strokeWidth={1.75} /></SectionIcon>
+                    <SectionLabel bordered={false} className="mb-0 pb-0">Status</SectionLabel>
+                  </div>
+                  <Badge variant={watchStatusBadge.variant}>{watchStatusBadge.label}</Badge>
+                </div>
+                {watchError && (
+                  <Alert variant="error" title="Error" className="!mb-2">
+                    {watchError}
+                  </Alert>
                 )}
-              </div>
-            </Card>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="min-w-0">
+                    <p className="font-body text-[10px] font-bold uppercase tracking-label text-editorial-muted mb-1">
+                      Idle for
+                    </p>
+                    <p className="font-body text-sm sm:text-base text-editorial-text-primary truncate">
+                      {watchState.enabled ? `${formatIdleClock(watchState.idleSeconds)} of ${watchState.idleThresholdMinutes} min` : '—'}
+                    </p>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-body text-[10px] font-bold uppercase tracking-label text-editorial-muted mb-1">
+                      Last burst
+                    </p>
+                    <p className="font-body text-sm sm:text-base text-editorial-text-primary truncate">
+                      {watchState.lastBurstAt ?? '—'}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            </>
           )}
         </main>
 
@@ -907,6 +1089,72 @@ const App = () => {
             </div>
           </div>
         </footer>
+
+        {/* Activity Log Overlay */}
+        {showLogOverlay && (
+          <div className="absolute inset-0 z-30 flex flex-col bg-editorial-base">
+            <header className="relative z-20 flex-shrink-0 border-b border-editorial-border bg-editorial-base px-4 sm:px-5 py-3 sm:py-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                  <SectionIcon><ScrollText size={13} strokeWidth={1.75} /></SectionIcon>
+                  <SectionLabel bordered={false} className="mb-0 pb-0">Activity Log</SectionLabel>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <Tooltip content={EXPORT_LOG_TOOLTIP} maxWidth={220} placement="bottom">
+                    <button
+                      type="button"
+                      onClick={handleExportLog}
+                      aria-label="Export activity log"
+                      className={cn(
+                        'inline-flex items-center justify-center w-8 h-8 rounded-editorial',
+                        'text-editorial-muted hover:text-editorial-text-primary hover:bg-editorial-secondary',
+                        'transition-colors duration-150',
+                        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
+                      )}
+                    >
+                      <Download size={16} strokeWidth={2} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Close activity log" maxWidth={220} placement="bottom">
+                    <button
+                      type="button"
+                      onClick={() => setShowLogOverlay(false)}
+                      aria-label="Close activity log"
+                      className={cn(
+                        'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
+                        'transition-colors duration-150',
+                        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
+                        'border-editorial-border text-editorial-muted hover:bg-editorial-secondary hover:text-editorial-text-primary',
+                      )}
+                    >
+                      <X size={15} strokeWidth={2} />
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
+            </header>
+            <main className="flex-1 p-3 sm:p-4 min-h-0 flex flex-col overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto rounded-editorial bg-editorial-surface border border-editorial-border">
+                {logEntries.length === 0 ? (
+                  <p className="p-4 font-body text-sm text-editorial-muted text-center">
+                    No activity recorded yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-editorial-border">
+                    {logEntries.map((entry) => (
+                      <li
+                        key={entry}
+                        className="px-3 py-2 font-body text-xs text-editorial-text-secondary hover:bg-editorial-secondary transition-colors duration-150"
+                      >
+                        {entry}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </main>
+          </div>
+        )}
 
         {/* Countdown Overlay */}
         {isCountdown && countdownSeconds !== null && (

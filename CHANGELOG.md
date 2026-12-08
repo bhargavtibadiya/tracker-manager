@@ -7,6 +7,47 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.0.19] — 2026-12-08
+
+**Author:** Bhargav Tibadiya
+
+### Added
+
+- **Constant Watch** — a new top-level app section (next to Automation) that
+  keeps the machine from going idle.
+  - Watches the OS idle timer via Electron `powerMonitor.getSystemIdleTime()`
+    (polled every 2 s in the main process — no always-on Python listener).
+  - When idle time passes the chosen threshold, it fires one ~15 s **burst** of
+    simulated activity, then waits for the next idle stretch — never continuous.
+    Real input resets the idle timer, so no new burst fires once you are back.
+  - Idle-threshold dropdown, 1–10 minutes.
+  - Activity-intensity dropdown: **Light** (invisible 2–3 px mouse jiggle),
+    **Medium** (jiggle + small scroll), **High** (jiggle + scroll + harmless key
+    taps: arrow keys, F15/F16). Never real clicks, never lone modifier keys.
+  - Live status card: Watching / Bursting / Off, idle counter, last-burst time.
+  - Settings persist in `ui-settings.json` and are restored on launch.
+  - Every burst is written to the activity log.
+  - The tray icon shows the running Petals mark (and a menu status line) while
+    the watch is active, alongside the automation state.
+  - Bursts run in a new short-lived `scripts/constant_watch.py` process that
+    enters via the lib package, so the macOS Dock-icon suppression keeps
+    working and the child exits on its own after each burst.
+  — `electron/core/constant-watch.ts`, `scripts/constant_watch.py`,
+  `electron/core/ipc.ts`, `electron/core/tray.ts`, `electron/preload.ts`,
+  `src/hooks/useConstantWatch.ts`, `src/App.tsx`, `src/types/electron-api.d.ts`
+
+### Changed
+
+- **Activity Log is now a header button** instead of a tab — it opens a
+  full overlay (export + close), freeing the tab bar for the two app
+  sections: Automation and Constant Watch. — `src/App.tsx`
+
+### Build
+
+- Version bumped to `1.0.19` in `package.json` and `src/constants/app.constants.ts`.
+
+---
+
 ## [1.0.18] — 2026-12-07
 
 **Author:** Bhargav Tibadiya

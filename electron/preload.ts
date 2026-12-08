@@ -6,7 +6,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { resolveSoundUrls } from './core/sound-paths.js'
 import { IPC_CHANNELS } from './core/types.js'
-import type { StartPayload, StopPayload, StatusPayload, ErrorPayload, LogEntryPayload, PrerequisitesCheckResult, PrerequisitesInstallResult, TrayStopPayload } from './core/types.js'
+import type { StartPayload, StopPayload, StatusPayload, ErrorPayload, LogEntryPayload, PrerequisitesCheckResult, PrerequisitesInstallResult, TrayStopPayload, ConstantWatchConfig, ConstantWatchStatusPayload, ConstantWatchConfigureResult } from './core/types.js'
 
 // ============================================================================
 // TYPE DEFINITIONS
@@ -109,6 +109,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** Subscribe to live dev log entries pushed from Main as they happen. */
     onNewEntry: (cb: (payload: { entry: string }) => void): Unsubscribe => {
       return on<{ entry: string }>(IPC_CHANNELS.DEV_LOG_NEW_ENTRY, cb)
+    },
+  },
+
+  // ── Constant Watch ─────────────────────────────────────────────────────────
+  constantWatch: {
+    /** Apply a new watch configuration. Returns success/error. */
+    configure: (config: ConstantWatchConfig): Promise<ConstantWatchConfigureResult> => {
+      return ipcRenderer.invoke(IPC_CHANNELS.CONSTANT_WATCH_CONFIGURE, config)
+    },
+    /** Current watch state snapshot. Called on mount. */
+    getState: (): Promise<ConstantWatchStatusPayload> => {
+      return ipcRenderer.invoke(IPC_CHANNELS.CONSTANT_WATCH_GET_STATE)
+    },
+    /** Subscribe to live watch state pushed from Main (poll tick + changes). */
+    onStatus: (cb: (payload: ConstantWatchStatusPayload) => void): Unsubscribe => {
+      return on<ConstantWatchStatusPayload>(IPC_CHANNELS.CONSTANT_WATCH_STATUS, cb)
     },
   },
 

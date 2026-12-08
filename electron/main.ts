@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url'
 import { getAppIcon, getAppIconPath, getWindowsWindowIcon } from './core/app-icon.js'
 import { registerIpcHandlers } from './core/ipc.js'
 import { cleanupOnExit } from './core/automation.js'
+import { cleanupConstantWatch } from './core/constant-watch.js'
 import { createTray, destroyTray } from './core/tray.js'
 import { configureAutoLaunch, shouldStartHidden } from './core/startup.js'
 import { APP_NAME } from '../src/constants/app.constants.js'
@@ -273,6 +274,7 @@ app.on('before-quit', () => {
   isQuitting = true
   // Kill any running Python child process before exiting
   cleanupOnExit()
+  cleanupConstantWatch()
   destroyTray()
 })
 

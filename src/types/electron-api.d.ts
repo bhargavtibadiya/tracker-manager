@@ -46,6 +46,28 @@ interface PrerequisitesInstallResult {
   error?: string
 }
 
+type WatchIntensity = 'light' | 'medium' | 'high'
+
+type WatchPhase = 'watching' | 'burst'
+
+interface ConstantWatchConfig {
+  enabled: boolean
+  idleThresholdMinutes: number
+  intensity: WatchIntensity
+}
+
+interface ConstantWatchStatusPayload extends ConstantWatchConfig {
+  phase: WatchPhase
+  idleSeconds: number
+  lastBurstAt: string | null
+  error: string | null
+}
+
+interface ConstantWatchConfigureResult {
+  success: boolean
+  error?: string
+}
+
 interface ElectronAPI {
   sound: {
     urls: {
@@ -75,6 +97,11 @@ interface ElectronAPI {
   postStop: {
     lockScreen: () => void
     executeShutdown: () => void
+  }
+  constantWatch: {
+    configure: (config: ConstantWatchConfig) => Promise<ConstantWatchConfigureResult>
+    getState: () => Promise<ConstantWatchStatusPayload>
+    onStatus: (cb: (payload: ConstantWatchStatusPayload) => void) => Unsubscribe
   }
   tray: {
     onRequestStart: (cb: () => void) => Unsubscribe

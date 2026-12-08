@@ -10,9 +10,10 @@ import { devLog, getDevLogEntries, setDevLogRenderer } from './dev-logger.js'
 import { writeLog, readLog } from './logger.js'
 import { executeScreenLock, executeSystemShutdown } from './post-stop.js'
 import { checkPythonPrerequisites, installPythonPrerequisites } from './python-deps.js'
+import { configureConstantWatch, getConstantWatchState, initConstantWatch } from './constant-watch.js'
 import { updateTrayMode, updateTrayPostStopOptions, updateTrayStatus, updateTrayTimer } from './tray.js'
 import { IPC_CHANNELS } from './types.js'
-import type { StartPayload, StopPayload, AutomationStatus, TrayTimerPayload, TrayStopPayload, StopReason } from './types.js'
+import type { StartPayload, StopPayload, AutomationStatus, TrayTimerPayload, TrayStopPayload, StopReason, ConstantWatchConfig } from './types.js'
 import { formatDuration } from './utils.js'
 
 // ============================================================================
@@ -219,4 +220,19 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
       updateTrayTimer(remainingSeconds, hasNoTimer)
     },
   )
+
+  // ── constant-watch ────────────────────────────────────────────────────────
+  // Restore persisted settings and start the idle poller if it was left on.
+  initConstantWatch(getWindow)
+
+  // ── constant-watch:get-state ──────────────────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.CONSTANT_WATCH_GET_STATE, () => {
+    return getConstantWatchState()
+  })
+
+  // ── constant-watch:configure ──────────────────────────────────────────────
+  ipcMain.handle(IPC_CHANNELS.CONSTANT_WATCH_CONFIGURE, (_event, config: ConstantWatchConfig) => {
+    devLog('INFO', `IPC: CONSTANT_WATCH_CONFIGURE — ${JSON.stringify(config)}`)
+    return configureConstantWatch(config)
+  })
 }
