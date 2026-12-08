@@ -57,6 +57,26 @@ const trayTemplateSvg = (solid) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${petals(solid)}</svg>`
 const TRAY_TEMPLATE_STOPPED = trayTemplateSvg(false)
 const TRAY_TEMPLATE_RUNNING = trayTemplateSvg(true)
+
+// ─── Constant Watch tray icons — "Orbit" ─────────────────────────────────────
+// Off = two hollow concentric rings, on = ring + solid disc. Chosen by the
+// user (2026-12-08) from the 2026-12-07 candidates set as option #4, kept
+// visually distinct from the Automation "Petals" ring.
+const orbitGlyph = (running, ink) =>
+  `<circle cx="12" cy="12" r="9.5" stroke="${ink}" stroke-width="2" fill="none" stroke-linecap="round"/>` +
+  (running
+    ? `<circle cx="12" cy="12" r="5.5" fill="${ink}"/>`
+    : `<circle cx="12" cy="12" r="4.5" stroke="${ink}" stroke-width="2" fill="none" stroke-linecap="round"/>`)
+const trayWatchTemplateSvg = (running) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">${orbitGlyph(running, '#000')}</svg>`
+const TRAY_WATCH_TEMPLATE_STOPPED = trayWatchTemplateSvg(false)
+const TRAY_WATCH_TEMPLATE_RUNNING = trayWatchTemplateSvg(true)
+// Coloured variant for Windows/Linux: same rounded-square body and glyph
+// placement as the app icon, Orbit glyph in white on the status colour.
+const trayWatchSvg = (running, bg) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">` +
+  `<rect width="256" height="256" rx="48" fill="${bg}"/>` +
+  `<g transform="translate(32,32) scale(8)">${orbitGlyph(running, '#ffffff')}</g></svg>`
 // 18pt glyph sits inside the 22pt menu-bar height, like native icons.
 const TRAY_TEMPLATE_SIZE = 18
 
@@ -122,6 +142,23 @@ const main = async () => {
 
   // ── macOS menu-bar template icons (18pt @1x / @2x) ────────────────────────
   for (const [label, templateSvg] of [['running', TRAY_TEMPLATE_RUNNING], ['stopped', TRAY_TEMPLATE_STOPPED]]) {
+    const buf = Buffer.from(templateSvg)
+    fs.writeFileSync(path.join(OUT_DIR, `tray-${label}Template.png`), renderPng(buf, TRAY_TEMPLATE_SIZE))
+    fs.writeFileSync(path.join(OUT_DIR, `tray-${label}Template@2x.png`), renderPng(buf, TRAY_TEMPLATE_SIZE * 2))
+    console.log(`✓ tray-${label}Template.png / @2x  (macOS template)`)
+  }
+
+  // ── Constant Watch tray icons — Orbit, running + stopped ─────────────────
+  for (const [label, running, bg] of [
+    ['watch-running', true, TRAY_BG_RUNNING],
+    ['watch-stopped', false, TRAY_BG_STOPPED],
+  ]) {
+    const traySvg = trayWatchSvg(running, bg)
+    fs.writeFileSync(path.join(OUT_DIR, `tray-${label}.png`), renderPng(traySvg, 32))
+    fs.writeFileSync(path.join(OUT_DIR, `tray-${label}@2x.png`), renderPng(traySvg, 64))
+    console.log(`✓ tray-${label}.png / @2x  (watch)`)
+
+    const templateSvg = running ? TRAY_WATCH_TEMPLATE_RUNNING : TRAY_WATCH_TEMPLATE_STOPPED
     const buf = Buffer.from(templateSvg)
     fs.writeFileSync(path.join(OUT_DIR, `tray-${label}Template.png`), renderPng(buf, TRAY_TEMPLATE_SIZE))
     fs.writeFileSync(path.join(OUT_DIR, `tray-${label}Template@2x.png`), renderPng(buf, TRAY_TEMPLATE_SIZE * 2))
