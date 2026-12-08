@@ -159,5 +159,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     notifyTimerUpdated: (remainingSeconds: number | null, hasNoTimer: boolean): void => {
       ipcRenderer.send(IPC_CHANNELS.TRAY_TIMER_UPDATED, { remainingSeconds, hasNoTimer })
     },
+    /** Renderer notifies Main which tab is visible so the tray icon + left-click follow it. */
+    notifyActiveTab: (tab: 'main' | 'watch'): void => {
+      ipcRenderer.send(IPC_CHANNELS.TRAY_ACTIVE_TAB, { tab })
+    },
   },
 })

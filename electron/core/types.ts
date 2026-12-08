@@ -124,6 +124,7 @@ export const IPC_CHANNELS = {
   TRAY_SET_SHUTDOWN: 'tray:set-shutdown',                          // Main → Renderer: toggle shutdown pref
   TRAY_POST_STOP_OPTIONS_CHANGED: 'tray:post-stop-options-changed', // Renderer → Main: sync pref changes
   TRAY_TIMER_UPDATED: 'tray:timer-updated',                         // Renderer → Main: sync remaining timer for tooltip
+  TRAY_ACTIVE_TAB: 'tray:active-tab-changed',                       // Renderer → Main: tray icon/left-click follows the visible tab
   CONSTANT_WATCH_CONFIGURE: 'constant-watch:configure',             // Renderer → Main: apply watch config (invoke)
   CONSTANT_WATCH_GET_STATE: 'constant-watch:get-state',             // Renderer → Main: current watch state (invoke)
   CONSTANT_WATCH_STATUS: 'constant-watch:status',                   // Main → Renderer: live watch state push

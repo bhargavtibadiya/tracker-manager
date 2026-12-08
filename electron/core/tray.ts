@@ -31,6 +31,10 @@ let _hasNoTimer = true
 let _watchActive = false
 let _trayHidden = false
 let _settingsLoaded = false
+/** Which feature the tray icon + left-click currently represent. */
+let _activeFeature: 'automation' | 'watch' = 'automation'
+/** Constant Watch toggle, registered by constant-watch.ts at init. */
+let _watchToggleHandler: (() => void) | null = null
 
 // ============================================================================
 // CONSTANTS — Tray icon PNG filenames
@@ -47,6 +51,14 @@ const TRAY_FILE_STOPPED = 'tray-stopped.png'
 // light/dark menu bars. Stopped = outlined mark, running = filled mark.
 const TRAY_TEMPLATE_RUNNING = 'tray-runningTemplate.png'
 const TRAY_TEMPLATE_STOPPED = 'tray-stoppedTemplate.png'
+
+// Constant Watch uses the "Orbit" mark (two rings off / ring + disc on),
+// visually distinct from the Automation Petals so the menu bar shows which
+// feature is active at a glance.
+const TRAY_WATCH_FILE_RUNNING = 'tray-watch-running.png'
+const TRAY_WATCH_FILE_STOPPED = 'tray-watch-stopped.png'
+const TRAY_WATCH_TEMPLATE_RUNNING = 'tray-watch-runningTemplate.png'
+const TRAY_WATCH_TEMPLATE_STOPPED = 'tray-watch-stoppedTemplate.png'
 
 // ============================================================================
 // UTILITY FUNCTIONS — Icon loader
@@ -88,9 +100,13 @@ function resolveTrayIconPath(filename: string): string | null {
  * Falls back to a plain solid-colour rounded-rect bitmap when the PNG files
  * have not been generated yet (e.g. a fresh clone before the first build).
  */
-function buildTrayIcon(isRunning: boolean): NativeImage {
+function buildTrayIcon(isRunning: boolean, feature: 'automation' | 'watch' = 'automation'): NativeImage {
   if (process.platform === 'darwin') {
-    const templatePath = resolveTrayIconPath(isRunning ? TRAY_TEMPLATE_RUNNING : TRAY_TEMPLATE_STOPPED)
+    const templateName =
+      feature === 'watch'
+        ? isRunning ? TRAY_WATCH_TEMPLATE_RUNNING : TRAY_WATCH_TEMPLATE_STOPPED
+        : isRunning ? TRAY_TEMPLATE_RUNNING : TRAY_TEMPLATE_STOPPED
+    const templatePath = resolveTrayIconPath(templateName)
     if (templatePath) {
       try {
         const img = nativeImage.createFromPath(templatePath)
@@ -104,7 +120,10 @@ function buildTrayIcon(isRunning: boolean): NativeImage {
     }
   }
 
-  const filename = isRunning ? TRAY_FILE_RUNNING : TRAY_FILE_STOPPED
+  const filename =
+    feature === 'watch'
+      ? isRunning ? TRAY_WATCH_FILE_RUNNING : TRAY_WATCH_FILE_STOPPED
+      : isRunning ? TRAY_FILE_RUNNING : TRAY_FILE_STOPPED
   const pngPath = resolveTrayIconPath(filename)
 
   if (pngPath) {
@@ -137,6 +156,13 @@ function buildTrayIcon(isRunning: boolean): NativeImage {
     }
   }
   return nativeImage.createFromBitmap(buf, { width: SIZE, height: SIZE })
+}
+
+/** Icon for the feature the tray currently represents, in its live state. */
+function refreshTrayImage(): void {
+  if (!tray) return
+  const running = _activeFeature === 'watch' ? _watchActive : _isRunning
+  tray.setImage(buildTrayIcon(running, _activeFeature))
 }
 
 // ============================================================================
@@ -337,6 +363,23 @@ function createTrayIcon(getWindow: GetWindow): void {
   tray.setToolTip(buildTrayToolTip())
   tray.setContextMenu(buildContextMenu(getWindow))
 
+  // Left-click toggles the feature the tray currently represents: starts it
+  // when off, stops it when running. Right-click keeps opening the menu.
+  tray.on('click', () => {
+    if (_activeFeature === 'watch') {
+      _watchToggleHandler?.()
+      return
+    }
+    const win = getWindow()
+    if (_isRunning) {
+      win?.webContents.send(IPC_CHANNELS.TRAY_REQUEST_STOP)
+    } else if (win) {
+      win.show()
+      win.focus()
+      win.webContents.send(IPC_CHANNELS.TRAY_REQUEST_START)
+    }
+  })
+
   tray.on('double-click', () => {
     const win = getWindow()
     if (win) { win.show(); win.focus() }
@@ -393,7 +436,7 @@ export function updateTrayStatus(isRunning: boolean): void {
     _hasNoTimer = true
   }
   if (!tray) return
-  tray.setImage(buildTrayIcon(isRunning || _watchActive))
+  refreshTrayImage()
   refreshTrayToolTip()
   tray.setContextMenu(buildContextMenu(_getWindow))
 }
@@ -433,13 +476,37 @@ export function updateTrayPostStopOptions(screenLock: boolean, shutdown: boolean
 
 /**
  * Reflect the constant-watch active state in the tray icon, tooltip and menu.
- * The icon shows the running Petals mark while either automation or the
- * constant watch is active. Called from constant-watch.ts on config changes.
+ * The icon shows the Orbit watch mark in the watch's live state while the
+ * tray represents the watch feature. Called from constant-watch.ts on config
+ * changes.
  */
 export function updateTrayWatch(watchActive: boolean): void {
   _watchActive = watchActive
   if (!tray) return
-  tray.setImage(buildTrayIcon(_isRunning || _watchActive))
+  refreshTrayImage()
+  refreshTrayToolTip()
+  if (_getWindow) tray.setContextMenu(buildContextMenu(_getWindow))
+}
+
+/**
+ * Register the Constant Watch toggle used by left-click while the tray
+ * represents the watch feature. Called once from initConstantWatch().
+ */
+export function registerWatchToggle(handler: () => void): void {
+  _watchToggleHandler = handler
+}
+
+/**
+ * Switch which feature the tray icon and left-click represent. The icon
+ * becomes that feature's mark in its live state (Petals for automation,
+ * Orbit for the watch). Called from ipc.ts when the renderer tab changes.
+ */
+export function updateTrayActiveTab(tab: 'main' | 'watch'): void {
+  const feature = tab === 'watch' ? 'watch' : 'automation'
+  if (feature === _activeFeature) return
+  _activeFeature = feature
+  if (!tray) return
+  refreshTrayImage()
   refreshTrayToolTip()
   if (_getWindow) tray.setContextMenu(buildContextMenu(_getWindow))
 }

@@ -11,7 +11,7 @@ import { writeLog, readLog } from './logger.js'
 import { executeScreenLock, executeSystemShutdown } from './post-stop.js'
 import { checkPythonPrerequisites, installPythonPrerequisites } from './python-deps.js'
 import { configureConstantWatch, getConstantWatchState, initConstantWatch } from './constant-watch.js'
-import { updateTrayMode, updateTrayPostStopOptions, updateTrayStatus, updateTrayTimer } from './tray.js'
+import { updateTrayActiveTab, updateTrayMode, updateTrayPostStopOptions, updateTrayStatus, updateTrayTimer } from './tray.js'
 import { IPC_CHANNELS } from './types.js'
 import type { StartPayload, StopPayload, AutomationStatus, TrayTimerPayload, TrayStopPayload, StopReason, ConstantWatchConfig } from './types.js'
 import { formatDuration } from './utils.js'
@@ -220,6 +220,13 @@ export function registerIpcHandlers(getWindow: () => BrowserWindow | null): void
       updateTrayTimer(remainingSeconds, hasNoTimer)
     },
   )
+
+  // ── tray:active-tab-changed ───────────────────────────────────────────────
+  // The tray icon and left-click toggle follow the tab the user is looking
+  // at: Petals for Automation, Orbit for Constant Watch.
+  ipcMain.on(IPC_CHANNELS.TRAY_ACTIVE_TAB, (_event, { tab }: { tab: string }) => {
+    if (tab === 'main' || tab === 'watch') updateTrayActiveTab(tab)
+  })
 
   // ── constant-watch ────────────────────────────────────────────────────────
   // Restore persisted settings and start the idle poller if it was left on.

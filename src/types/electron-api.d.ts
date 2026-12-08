@@ -121,6 +121,7 @@ interface ElectronAPI {
     notifyPostStopOptionsChanged: (screenLock: boolean, shutdown: boolean) => void
     notifyModeChanged: (mode: string) => void
     notifyTimerUpdated: (remainingSeconds: number | null, hasNoTimer: boolean) => void
+    notifyActiveTab: (tab: 'main' | 'watch') => void
   }
 }
 
