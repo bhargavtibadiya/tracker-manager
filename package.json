@@ -1,7 +1,7 @@
 {
   "name": "automation-control",
   "productName": "AutoX",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Automation Control Application",
   "main": "dist-electron/main.js",
   "private": true,
@@ -49,7 +49,7 @@
   "build": {
     "appId": "com.AutoX.app",
     "productName": "AutoX",
-    "copyright": "Copyright © AutoX",
+    "copyright": "Copyright \u00a9 AutoX",
     "afterPack": "./electron/afterpack.cjs",
     "directories": {
       "output": "release",
@@ -75,6 +75,14 @@
           "tray-runningTemplate@2x.png",
           "tray-stoppedTemplate.png",
           "tray-stoppedTemplate@2x.png",
+          "tray-watch-running.png",
+          "tray-watch-running@2x.png",
+          "tray-watch-stopped.png",
+          "tray-watch-stopped@2x.png",
+          "tray-watch-runningTemplate.png",
+          "tray-watch-runningTemplate@2x.png",
+          "tray-watch-stoppedTemplate.png",
+          "tray-watch-stoppedTemplate@2x.png",
           "sound/start-end.mp3",
           "sound/second-beep.mp3"
         ]

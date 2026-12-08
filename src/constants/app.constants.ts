@@ -4,7 +4,7 @@
 
 export const APP_NAME = 'AutoX'
 
-export const APP_VERSION = 'v1.1.1'
+export const APP_VERSION = 'v1.1.2'
 
 export const APP_MAX_WIDTH = 650
 

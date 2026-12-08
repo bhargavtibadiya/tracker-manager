@@ -7,6 +7,21 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.1.2] — 2026-12-08
+
+**Author:** Bhargav Tibadiya
+
+### Fixed
+
+- **Constant Watch tray icon on macOS** — the menu bar now shows the
+  monochrome Orbit template mark (two hollow rings when stopped, ring +
+  solid disc while watching), exactly like the Automation Petals. The watch
+  tray PNGs were missing from the packaged app's resource list, so the icon
+  fell back to a plain coloured square. No colour is used on macOS; the
+  coloured variants remain Windows/Linux only.
+
+---
+
 ## [1.1.1] — 2026-12-08
 
 **Author:** Bhargav Tibadiya
