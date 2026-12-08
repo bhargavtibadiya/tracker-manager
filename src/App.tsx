@@ -3,14 +3,14 @@
 // ============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bot, Download, Eye, Activity, Coffee, Minus, Moon, Plus, Power, ShieldCheck, ScrollText, SlidersHorizontal, Sun, Timer, X, Zap } from 'lucide-react'
-import PrerequisiteStatusButton from '@/components/features/PrerequisiteStatusButton'
+import { Bot, Download, Eye, Activity, Coffee, Minus, Moon, MoreHorizontal, Package, Play, Plus, Power, ShieldCheck, ScrollText, SlidersHorizontal, Square, Sun, Timer, X, Zap } from 'lucide-react'
 import {
   Alert,
   Badge,
   Button,
   Card,
   Checkbox,
+  Dropdown,
   Input,
   Label,
   Modal,
@@ -19,6 +19,7 @@ import {
   Tooltip,
   WarningHint,
 } from '@/components/ui'
+import type { DropdownEntry } from '@/components/ui'
 import { APP_MAX_WIDTH, APP_NAME, APP_VERSION } from '@/constants/app.constants'
 import type { AutomationMode, AutomationStatus } from '@/types/automation.types'
 import { cn } from '@/utils/cn'
@@ -93,14 +94,6 @@ const EXPORT_LOG_TOOLTIP = (
     Export activity log to a file.
     <br />
     Saves the raw log content as-is.
-  </>
-)
-
-const ACTIVITY_LOG_BUTTON_TOOLTIP = (
-  <>
-    Activity log.
-    <br />
-    View automation and constant watch history.
   </>
 )
 
@@ -194,13 +187,6 @@ const DOT_DECORATION = (
 // ============================================================================
 // UTILITY FUNCTIONS
 // ============================================================================
-
-const getStatusBadge = (status: AutomationStatus) => {
-  if (status === 'running') return { label: 'Running', variant: 'running' as const }
-  if (status === 'countdown') return { label: 'Starting', variant: 'warning' as const }
-  if (status === 'error') return { label: 'Error', variant: 'error' as const }
-  return { label: 'Stopped', variant: 'neutral' as const }
-}
 
 const getWatchStatusBadge = (enabled: boolean, phase: 'watching' | 'burst') => {
   if (!enabled) return { label: 'Off', variant: 'neutral' as const }
@@ -308,7 +294,7 @@ const App = () => {
   })
 
   const { entries: logEntries, exportLog } = useActivityLog()
-  const { isDark, cycleTheme, themeMode } = useTheme()
+  const { isDark, cycleTheme } = useTheme()
   const { state: watchState, configure: configureWatch } = useConstantWatch()
 
   const handlePrereqInstallSuccess = useCallback(() => {
@@ -430,7 +416,6 @@ const App = () => {
   const isRunning = status === 'running'
   const isCountdown = status === 'countdown'
   const isActive = isRunning || isCountdown
-  const statusBadge = useMemo(() => getStatusBadge(status), [status])
   const controlsDisabled = isActive
   const timerDisabled = hasNoTimer && !isActive
 
@@ -582,6 +567,68 @@ const App = () => {
   const handlePrereqInstallClick = useCallback(() => {
     void installPrerequisites()
   }, [installPrerequisites])
+
+  // ============================================================================
+  // HEADER CONTROLS - Play/stop for the active tab's feature + options menu
+  // ============================================================================
+  const featureActive = activeTab === 'watch' ? watchState.enabled : isActive
+
+  const handleFeatureToggle = useCallback(() => {
+    if (activeTab === 'watch') {
+      handleWatchEnableChange(!watchState.enabled)
+      return
+    }
+    if (isActive) handleStopClick()
+    else handleStartClick()
+  }, [activeTab, watchState.enabled, isActive, handleWatchEnableChange, handleStopClick, handleStartClick])
+
+  const featureToggleTooltip =
+    activeTab === 'watch'
+      ? watchState.enabled
+        ? 'Constant Watch: Watching — click to stop'
+        : 'Constant Watch: Stopped — click to start'
+      : isActive
+        ? 'Automation: Running — click to stop'
+        : 'Automation: Stopped — click to start'
+
+  const prereqMenuLabel = useMemo(() => {
+    switch (prereqStatus) {
+      case 'ready':
+        return 'Requirements ready'
+      case 'checking':
+        return 'Checking requirements…'
+      case 'installing':
+        return 'Installing requirements…'
+      case 'no_python':
+        return 'Python required'
+      default:
+        return 'Install requirements'
+    }
+  }, [prereqStatus])
+
+  const headerMenuItems: DropdownEntry[] = [
+    {
+      key: 'requirements',
+      label: prereqMenuLabel,
+      icon: <Package size={14} strokeWidth={2} />,
+      disabled: prereqStatus !== 'missing' || isActive,
+      onSelect: handlePrereqInstallClick,
+    },
+    { type: 'separator', key: 'sep-1' },
+    {
+      key: 'activity-log',
+      label: 'Activity log',
+      icon: <ScrollText size={14} strokeWidth={2} />,
+      onSelect: () => setShowLogOverlay(true),
+    },
+    {
+      key: 'appearance',
+      label: 'Appearance',
+      hint: isDark ? 'Dark' : 'Light',
+      icon: isDark ? <Moon size={14} strokeWidth={2} /> : <Sun size={14} strokeWidth={2} />,
+      onSelect: cycleTheme,
+    },
+  ]
 
   // ============================================================================
   // EFFECTS - Countdown Timer
@@ -826,55 +873,35 @@ const App = () => {
             </div>
 
             <div className="flex items-center gap-1.5 flex-shrink-0">
-              <Badge variant={statusBadge.variant} className="!text-[9px] !px-2">{statusBadge.label}</Badge>
+              {/* Play/stop — shows state and toggles the feature on the active tab */}
+              <Tooltip content={featureToggleTooltip} maxWidth={220} placement="bottom">
+                <button
+                  type="button"
+                  onClick={handleFeatureToggle}
+                  aria-label={featureToggleTooltip}
+                  className={cn(
+                    'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
+                    'transition-colors duration-150',
+                    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
+                    featureActive
+                      ? 'border-editorial-error text-editorial-error hover:bg-editorial-error-bg'
+                      : 'border-editorial-primary text-editorial-primary hover:bg-editorial-secondary',
+                  )}
+                >
+                  {featureActive ? (
+                    <Square size={12} strokeWidth={2} fill="currentColor" />
+                  ) : (
+                    <Play size={13} strokeWidth={2} fill="currentColor" />
+                  )}
+                </button>
+              </Tooltip>
 
-              <PrerequisiteStatusButton
-                status={prereqStatus}
-                onInstall={handlePrereqInstallClick}
-                disabled={isActive}
+              {/* Everything else — requirements, activity log, appearance */}
+              <Dropdown
+                trigger={<MoreHorizontal size={15} strokeWidth={2} />}
+                ariaLabel="More options"
+                items={headerMenuItems}
               />
-
-              {/* Activity log — opens the log overlay */}
-              <Tooltip content={ACTIVITY_LOG_BUTTON_TOOLTIP} maxWidth={220} placement="bottom">
-                <button
-                  type="button"
-                  onClick={() => setShowLogOverlay(true)}
-                  aria-label="Open activity log"
-                  className={cn(
-                    'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
-                    'transition-colors duration-150',
-                    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
-                    'border-editorial-border text-editorial-muted hover:bg-editorial-secondary hover:text-editorial-text-primary',
-                  )}
-                >
-                  <ScrollText size={15} strokeWidth={2} />
-                </button>
-              </Tooltip>
-
-              {/* Theme toggle — switches between light and dark */}
-              <Tooltip
-                content={
-                  themeMode === 'light'
-                    ? 'Appearance: Light mode — click to switch to Dark'
-                    : 'Appearance: Dark mode — click to switch to Light'
-                }
-                maxWidth={220}
-                placement="bottom"
-              >
-                <button
-                  type="button"
-                  onClick={cycleTheme}
-                  aria-label={`Appearance: ${themeMode} mode`}
-                  className={cn(
-                    'inline-flex items-center justify-center w-7 h-7 rounded-editorial border-[1.5px]',
-                    'transition-colors duration-150',
-                    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-editorial-primary focus-visible:outline-offset-2',
-                    'border-editorial-border text-editorial-muted hover:bg-editorial-secondary hover:text-editorial-text-primary',
-                  )}
-                >
-                  {isDark ? <Moon size={15} strokeWidth={2} /> : <Sun size={15} strokeWidth={2} />}
-                </button>
-              </Tooltip>
             </div>
           </div>
         </header>
