@@ -7,6 +7,33 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.1.1] — 2026-12-08
+
+**Author:** Bhargav Tibadiya
+
+### Added
+
+- **Constant Watch tray icon ("Orbit")** — the menu-bar icon now shows which
+  feature it represents: the Petals ring for Automation, the Orbit mark for
+  Constant Watch (two hollow rings when off, ring + solid disc while
+  watching). The tray follows the tab you're looking at.
+- **Tray left-click toggle** — left-clicking the menu-bar icon starts the
+  feature when it's off and stops it when it's running, for both Automation
+  and Constant Watch. Right-click still opens the menu. Starting Constant
+  Watch from the tray always uses the standard defaults (5 min threshold,
+  Medium intensity, Steady rhythm, Human pauses off).
+
+### Changed
+
+- **Start/Stop button for Constant Watch** — the enable checkbox is replaced
+  by Start and Stop buttons styled like the Automation controls.
+- **Decide-once burst scheduling** — the first burst's time is decided once
+  when a window starts, and each following burst's time is decided once at
+  the moment the previous burst fires. The countdown only displays the fixed
+  target; it is never recalculated between bursts.
+
+---
+
 ## [1.1.0] — 2026-12-08
 
 **Author:** Bhargav Tibadiya
