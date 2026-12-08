@@ -104,14 +104,6 @@ const ACTIVITY_LOG_BUTTON_TOOLTIP = (
   </>
 )
 
-const WATCH_ENABLE_TOOLTIP = (
-  <>
-    Watches your system idle time and simulates a short burst of harmless
-    input when you have been away for the chosen threshold, so apps never
-    see you as idle. Never clicks, never presses lone modifier keys.
-  </>
-)
-
 type WatchRhythmLevel = 'steady' | 'active' | 'aggressive'
 
 const RHYTHM_DEFAULT_BURSTS: Record<WatchRhythmLevel, number> = {
@@ -759,6 +751,13 @@ const App = () => {
   }, [mode])
 
   // ============================================================================
+  // EFFECTS - Active tab sync to tray (icon + left-click follow the tab)
+  // ============================================================================
+  useEffect(() => {
+    window.electronAPI?.tray?.notifyActiveTab?.(activeTab)
+  }, [activeTab])
+
+  // ============================================================================
   // EFFECTS - Post-stop options sync to tray
   // ============================================================================
   useEffect(() => {
@@ -1070,15 +1069,27 @@ const App = () => {
                     {DOT_DECORATION}
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-x-5 gap-y-3 py-1">
-                  <Checkbox
-                    label="Enable Constant Watch"
-                    tooltip={WATCH_ENABLE_TOOLTIP}
-                    checked={watchState.enabled}
-                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                      handleWatchEnableChange(event.target.checked)
-                    }
-                  />
+                <div className="grid grid-cols-2 gap-3 w-full py-1">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    fullWidth
+                    className="w-full"
+                    onClick={() => handleWatchEnableChange(true)}
+                    disabled={watchState.enabled}
+                  >
+                    Start
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    fullWidth
+                    className="w-full"
+                    onClick={() => handleWatchEnableChange(false)}
+                    disabled={!watchState.enabled}
+                  >
+                    Stop
+                  </Button>
                 </div>
                 <p className="mt-3 font-body text-xs text-editorial-muted leading-relaxed">
                   Simulates a short burst of harmless input when your Mac sits idle past the
